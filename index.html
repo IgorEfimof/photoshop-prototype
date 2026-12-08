@@ -68,6 +68,9 @@
       <button data-action="layer-style">Стиль слоя (тень, обводка)…</button>
       <button data-action="layer-edit-text">Изменить текст слоя…</button>
       <button data-action="layer-adj-new">Новый корректирующий слой…</button>
+      <button data-action="smart-convert">Преобразовать в смарт-объект</button>
+      <button data-action="smart-edit">Смарт-объект: фильтры и оригинал…</button>
+      <button data-action="layer-center">Центрировать слой на холсте</button>
       <div class="menu-sep"></div>
       <button data-action="layer-mask-add">Маска слоя: показать всё</button>
       <button data-action="layer-mask-from-sel">Маска слоя: из выделения</button>
@@ -89,6 +92,7 @@
       <div class="menu-header">Коррекция</div>
       <button data-action="adj-bc">Яркость / Контраст…</button>
       <button data-action="adj-levels">Уровни…</button>
+      <button data-action="adj-curves">Кривые…</button>
       <button data-action="adj-hsl">Цветовой тон / Насыщенность…</button>
       <button data-action="adj-balance">Баланс цвета…</button>
       <button data-action="adj-poster">Постеризация…</button>
@@ -135,9 +139,10 @@
 <div id="workspace">
   <div id="toolbar">
     <button data-tool="move" title="Перемещение (V)">V</button>
-    <button data-tool="marquee-rect" title="Прямоугольное выделение (M)">M</button>
-    <button data-tool="marquee-ellipse" title="Овальное выделение (O)">O</button>
+    <button data-tool="marquee-rect" title="Прямоугольное выделение (M, повторно — овал)">M</button>
+    <button data-tool="marquee-ellipse" title="Овальное выделение (M — переключение с прямоугольным)">M</button>
     <button data-tool="lasso" title="Лассо (L)">L</button>
+    <button data-tool="wand" title="Волшебная палочка (W): выделение похожих цветов">W</button>
     <button data-tool="brush" title="Кисть (B)">B</button>
     <button data-tool="pencil" title="Карандаш (N)">N</button>
     <button data-tool="eraser" title="Ластик (E)">E</button>
@@ -148,7 +153,7 @@
     <button data-tool="crop" title="Кадрирование (C)">C</button>
     <button data-tool="eyedropper" title="Пипетка (I)">I</button>
     <button data-tool="stamp" title="Штамп-клон (S), Alt+клик — задать источник">S</button>
-    <button data-tool="dodgeburn" title="Осветлитель/Затемнитель (W)">W</button>
+    <button data-tool="dodgeburn" title="Осветлитель/Затемнитель (O)">O</button>
     <button data-tool="smudge" title="Палец (F)">F</button>
     <button data-tool="blurbrush" title="Размытие/Резкость кистью (K)">K</button>
     <button data-tool="lasso-poly" title="Многоугольное лассо (Q), Enter — замкнуть">Q</button>
@@ -206,6 +211,13 @@
           <span id="layerOpacityVal">100</span>
         </label>
       </div>
+    </div>
+
+    <div class="panel" id="pathsPanel">
+      <div class="panel-title">Контуры
+        <span class="panel-btns"><button id="btnPathAdd" title="Сохранить текущий контур пера (P)">＋</button></span>
+      </div>
+      <div id="pathsList"></div>
     </div>
 
     <div class="panel" id="historyPanel">

@@ -15,6 +15,8 @@ const App = {
   fg: '#ff3b30', bg: '#ffffff',
   brush: { size: 20, hardness: 60, opacity: 100 },
   fillTolerance: 30,
+  wandTolerance: 30,                         // волшебная палочка
+  paths: [],                                 // сохранённые контуры пера
   gradient: { type: 'linear', mode: 'fg-bg' },
   textStyle: { size: 48, family: 'Arial', bold: false, italic: false },
   shape: { kind: 'rect', stroke: 0 },
@@ -75,8 +77,9 @@ function newLayer(name){
     visible: true, opacity: 100, blend: 'normal', x: 0, y: 0,
     style: defaultLayerStyle(),   // стили слоя
     meta: null,                   // метаданные (например, редактируемый текст)
-    kind: 'pixel',                // 'pixel' | 'adjustment'
+    kind: 'pixel',                // 'pixel' | 'adjustment' | 'smart'
     adj: null,                    // {type, params} для корректирующего слоя
+    smart: null,                  // {orig: canvas, steps: []} для смарт-объекта
     mask: null,                   // маска слоя (альфа-канал)
     maskOn: false,                // маска включена
     editMask: false,              // рисуем по маске, а не по содержимому
@@ -210,6 +213,10 @@ function snapshotState(){
       meta: l.meta ? JSON.parse(JSON.stringify(l.meta)) : null,
       kind: l.kind || 'pixel',
       adj: l.adj ? JSON.parse(JSON.stringify(l.adj)) : null,
+      smart: l.smart ? {
+        steps: JSON.parse(JSON.stringify(l.smart.steps)),
+        orig: l.smart.orig.toDataURL('image/png'),
+      } : null,
       maskOn: !!l.maskOn,
       maskData: l.mask ? l.mask.toDataURL('image/png') : null,
       data: l.canvas.toDataURL('image/png'),
@@ -241,6 +248,14 @@ async function restoreState(st){
     l.adj = s.adj ? JSON.parse(JSON.stringify(s.adj)) : null;
     l.canvas = mkCanvas(st.w, st.h);
     l.canvas.getContext('2d').drawImage(img, 0, 0);
+    if (s.smart){
+      const oimg = await loadImg(s.smart.orig);
+      const orig = mkCanvas(st.w, st.h);
+      orig.getContext('2d').drawImage(oimg, 0, 0);
+      l.kind = 'smart';
+      l.smart = { orig, steps: s.smart.steps ? JSON.parse(JSON.stringify(s.smart.steps)) : [] };
+      rebuildSmart(l);
+    }
     if (s.maskData){
       const mimg = await loadImg(s.maskData);
       l.mask = mkCanvas(st.w, st.h);
@@ -364,7 +379,11 @@ function composite(){
     /* корректирующий слой: правит всё, что нарисовано под ним */
     if (l.kind === 'adjustment'){
       if (l.adj && typeof applyAdjustmentToCanvas === 'function'){
-        applyAdjustmentToCanvas(App.view, l.adj, l.opacity / 100);
+        if (l.mask && l.maskOn && typeof applyAdjustmentToCanvasMasked === 'function'){
+          applyAdjustmentToCanvasMasked(App.view, l.adj, l.opacity / 100, l.mask);
+        } else {
+          applyAdjustmentToCanvas(App.view, l.adj, l.opacity / 100);
+        }
       }
       continue;
     }
@@ -455,7 +474,11 @@ function getFlattened(){
     if (!l.visible) continue;
     if (l.kind === 'adjustment'){
       if (l.adj && typeof applyAdjustmentToCanvas === 'function'){
-        applyAdjustmentToCanvas(c, l.adj, l.opacity / 100);
+        if (l.mask && l.maskOn && typeof applyAdjustmentToCanvasMasked === 'function'){
+          applyAdjustmentToCanvasMasked(c, l.adj, l.opacity / 100, l.mask);
+        } else {
+          applyAdjustmentToCanvas(c, l.adj, l.opacity / 100);
+        }
       }
       continue;
     }
@@ -478,11 +501,10 @@ function getFlattened(){
   return c;
 }
 
-/* ── маски слоя ── */
+/* ── маски слоя (в том числе на корректирующих слоях) ── */
 function addLayerMask(fromSelection){
   const l = activeLayer();
   if (!l){ setStatus('Нет документа'); return; }
-  if (l.kind === 'adjustment'){ setStatus('Корректирующему слою маска не добавляется'); return; }
   if (l.mask){ setStatus('У слоя уже есть маска'); return; }
   const d = App.doc;
   const m = mkCanvas(d.width, d.height);
@@ -661,6 +683,12 @@ function duplicateLayer(){
   l.meta = src.meta ? JSON.parse(JSON.stringify(src.meta)) : null;
   l.kind = src.kind || 'pixel';
   l.adj = src.adj ? JSON.parse(JSON.stringify(src.adj)) : null;
+  if (src.smart){
+    const orig = mkCanvas(d.width, d.height);
+    orig.getContext('2d').drawImage(src.smart.orig, 0, 0);
+    l.kind = 'smart';
+    l.smart = { orig, steps: JSON.parse(JSON.stringify(src.smart.steps)) };
+  }
   if (src.mask){
     l.mask = mkCanvas(d.width, d.height);
     l.mask.getContext('2d').drawImage(src.mask, 0, 0);
@@ -705,7 +733,11 @@ function mergeDown(){
   /* верхний — корректирующий: запекаем его в слой под ним */
   if (top.kind === 'adjustment'){
     if (typeof applyAdjustmentToCanvas !== 'function'){ setStatus('Реестр коррекций недоступен'); return; }
-    applyAdjustmentToCanvas(low.canvas, top.adj, top.opacity / 100);
+    if (top.mask && top.maskOn && typeof applyAdjustmentToCanvasMasked === 'function'){
+      applyAdjustmentToCanvasMasked(low.canvas, top.adj, top.opacity / 100, top.mask);
+    } else {
+      applyAdjustmentToCanvas(low.canvas, top.adj, top.opacity / 100);
+    }
     low._styleDirty = true;
     d.layers.splice(d.active, 1);
     d.active = d.active - 1;
@@ -717,7 +749,11 @@ function mergeDown(){
       if (d.active < 2){ setStatus('Под корректирующим слоем нет слоя для запекания'); return; }
       const below = d.layers[d.active - 2];
       if (typeof applyAdjustmentToCanvas !== 'function'){ setStatus('Реестр коррекций недоступен'); return; }
-      applyAdjustmentToCanvas(below.canvas, low.adj, low.opacity / 100);
+      if (low.mask && low.maskOn && typeof applyAdjustmentToCanvasMasked === 'function'){
+        applyAdjustmentToCanvasMasked(below.canvas, low.adj, low.opacity / 100, low.mask);
+      } else {
+        applyAdjustmentToCanvas(below.canvas, low.adj, low.opacity / 100);
+      }
       below._styleDirty = true;
       d.layers.splice(d.active - 1, 1);
       d.active = d.active - 1;
@@ -770,6 +806,61 @@ function commitLayerMove(l){
   l.x = 0; l.y = 0;
   pushHistory('Перемещение слоя');
   requestRender();
+}
+
+/* ── смарт-объекты v4.0 ── */
+function convertToSmartObject(){
+  const l = activeLayer();
+  if (!l){ setStatus('Нет документа'); return; }
+  if (l.kind !== 'pixel'){ setStatus('Смарт-объект создаётся из обычного пиксельного слоя'); return; }
+  const d = App.doc;
+  const orig = mkCanvas(d.width, d.height);
+  orig.getContext('2d').drawImage(l.canvas, 0, 0);
+  l.kind = 'smart';
+  l.smart = { orig, steps: [] };
+  pushHistory('Смарт-объект');
+  if (typeof refreshLayers === 'function') refreshLayers();
+  requestRender();
+  setStatus('Слой преобразован в смарт-объект. Двойной клик по слою — стек фильтров и оригинал');
+}
+
+/* пересборка содержимого смарт-объекта: оригинал + все шаги */
+function rebuildSmart(l){
+  if (!l || !l.smart) return;
+  const c = mkCanvas(l.smart.orig.width, l.smart.orig.height);
+  const cc = c.getContext('2d');
+  cc.drawImage(l.smart.orig, 0, 0);
+  if (typeof applySmartStep === 'function'){
+    for (const st of l.smart.steps) applySmartStep(c, st);
+  }
+  l.canvas = c;
+  l._styleDirty = true;
+}
+
+/* ── центрирование содержимого слоя на холсте ── */
+function centerLayerContent(){
+  const l = activeLayer();
+  if (!l){ setStatus('Нет документа'); return; }
+  if (l.kind === 'adjustment'){ setStatus('Корректирующий слой не имеет содержимого'); return; }
+  const w = l.canvas.width, h = l.canvas.height;
+  const id = l.canvas.getContext('2d').getImageData(0, 0, w, h).data;
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++){
+    for (let x = 0; x < w; x++){
+      if (id[(y * w + x) * 4 + 3] > 8){
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < 0){ setStatus('Слой пуст — нечего центрировать'); return; }
+  const bw = maxX - minX + 1, bh = maxY - minY + 1;
+  l.x = Math.round((App.doc.width - bw) / 2 - minX);
+  l.y = Math.round((App.doc.height - bh) / 2 - minY);
+  commitLayerMove(l);
+  setStatus('Содержимое слоя центрировано');
 }
 
 /* ── загрузка изображения ── */

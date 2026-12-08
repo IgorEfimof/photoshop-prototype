@@ -130,6 +130,7 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
 .layer-row .lname{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px}
 .layer-row .tbadge{color:var(--accent2); font-weight:800}
 .layer-row .abadge{color:#39c46f; font-weight:800}
+.layer-row .sbadge{color:#7fb2ff; font-weight:800}
 .layer-row .maskchip{
   flex:none; cursor:pointer; font-size:13px; padding:2px 5px; border-radius:4px;
   color:var(--muted); border:1px solid transparent;
@@ -137,6 +138,29 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
 .layer-row .maskchip:hover{color:var(--text); border-color:var(--border)}
 .layer-row .maskchip.on{color:#ffd60a; border-color:#ffd60a; background:#ffd60a1a}
 .layer-row input.rename{flex:1; min-width:0}
+
+/* контуры */
+#pathsList{overflow-y:auto; max-height:110px; min-height:34px}
+.paths-empty{color:var(--muted); font-size:11px; padding:6px 10px}
+.path-row{display:flex; align-items:center; gap:6px; padding:4px 8px; border-bottom:1px solid #ffffff0d}
+.path-row .pname{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; color:#c9d6ef}
+.path-row .path-btns{display:flex; gap:2px}
+.path-row .path-btns button{padding:1px 5px; font-size:11px}
+
+/* кривые и смарт-объект */
+.curves-channels{display:flex; gap:4px}
+.curves-channels button{flex:1; padding:3px 4px; font-size:11px}
+.curves-channels button.active{background:var(--accent); border-color:var(--accent); color:#fff}
+.curves-canvas{width:100%; max-width:320px; align-self:center; border:1px solid var(--border); border-radius:6px; touch-action:none; cursor:crosshair}
+.curves-hint{color:var(--muted); font-size:11px}
+.smart-addrow{display:flex; gap:6px}
+.smart-addrow select{flex:1}
+.smart-addrow button{white-space:nowrap}
+.smart-list{list-style:none; display:flex; flex-direction:column; gap:3px}
+.smart-list li{display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px; background:var(--panel2); border:1px solid var(--border); border-radius:5px; font-size:12px}
+.smart-list .smart-del{padding:0 6px; font-size:11px}
+.smart-empty{color:var(--muted); font-size:12px; padding:4px 0}
+#smartReset{margin-top:4px}
 
 /* история */
 #historyList{overflow-y:auto; max-height:150px}

@@ -352,6 +352,53 @@ function fxWind(dir, strength){
   });
 }
 
+/* ── кривые v4.0: монотонный кубический сплайн (Фрич—Карлсон) → LUT ── */
+function buildCurveLut(ptsIn){
+  const p = (ptsIn || [])
+    .map(q => [clamp(Math.round(q[0]), 0, 255), clamp(Math.round(q[1]), 0, 255)])
+    .sort((a, b) => a[0] - b[0]);
+  if (p.length < 2) p.push([0, 0], [255, 255]);
+  const n = p.length;
+  const xs = p.map(q => q[0]), ys = p.map(q => q[1]);
+  const dx = [], m = [];
+  for (let i = 0; i < n - 1; i++){
+    const d0 = Math.max(1, xs[i + 1] - xs[i]);
+    dx.push(d0);
+    m.push((ys[i + 1] - ys[i]) / d0);
+  }
+  const tang = [];
+  if (n === 2){
+    tang.push(m[0], m[0]);
+  } else {
+    tang.push(m[0]);
+    for (let i = 1; i < n - 1; i++){
+      if (m[i - 1] * m[i] <= 0) tang.push(0);
+      else {
+        const w1 = 2 * dx[i] + dx[i - 1], w2 = dx[i] + 2 * dx[i - 1];
+        tang.push((w1 + w2) / (w1 / m[i - 1] + w2 / m[i]));
+      }
+    }
+    tang.push(m[n - 2]);
+  }
+  const lut = new Uint8ClampedArray(256);
+  for (let x = 0; x < 256; x++){
+    let i = n - 2;
+    if (x <= xs[0]) i = 0;
+    else if (x >= xs[n - 1]) i = n - 2;
+    else {
+      for (let k = 0; k < n - 1; k++){
+        if (x >= xs[k] && x <= xs[k + 1]){ i = k; break; }
+      }
+    }
+    const t = (x - xs[i]) / dx[i];
+    const t2 = t * t, t3 = t2 * t;
+    const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t;
+    const h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+    lut[x] = clamp(Math.round(h00 * ys[i] + h10 * tang[i] * dx[i] + h01 * ys[i + 1] + h11 * tang[i + 1] * dx[i]), 0, 255);
+  }
+  return lut;
+}
+
 /* ── реестр коррекций v3.0 ──
    Общий для обычных фильтров-коррекций и корректирующих слоёв.
    def.map(params) возвращает попиксельную функцию (r,g,b) → [r,g,b]. */
@@ -423,6 +470,17 @@ const ADJUSTMENTS = {
       return [v, v, v];
     },
   },
+  'curves': {
+    name: 'Кривые',
+    fields: [],
+    map: (p) => {
+      const base = Array.isArray(p.rgb) && p.rgb.length >= 2 ? p.rgb : [[0, 0], [255, 255]];
+      const lr = buildCurveLut(Array.isArray(p.r) && p.r.length >= 2 ? p.r : base);
+      const lg = buildCurveLut(Array.isArray(p.g) && p.g.length >= 2 ? p.g : base);
+      const lb = buildCurveLut(Array.isArray(p.b) && p.b.length >= 2 ? p.b : base);
+      return (r, g, b) => [lr[r], lg[g], lb[b]];
+    },
+  },
   'invert': {
     name: 'Инверсия',
     fields: [],
@@ -465,6 +523,111 @@ function applyAdjustmentToCanvas(canvas, adj, strength){
     d[i + 2] = clamp(Math.round(d[i + 2] + (v[2] - d[i + 2]) * k), 0, 255);
   }
   ctx.putImageData(id, 0, 0);
+}
+
+/* коррекция с МАСКОЙ корректирующего слоя: сила = непрозрачность × альфа маски */
+function applyAdjustmentToCanvasMasked(canvas, adj, strength, mask){
+  if (!adj || !ADJUSTMENTS[adj.type]) return;
+  const fn = ADJUSTMENTS[adj.type].map(adj.params || {});
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  if (w < 1 || h < 1) return;
+  const id = ctx.getImageData(0, 0, w, h);
+  const md = mask.getContext('2d').getImageData(0, 0, w, h).data;
+  const d = id.data;
+  const k = clamp(strength === undefined ? 1 : strength, 0, 1);
+  for (let i = 0; i < d.length; i += 4){
+    const mk = md[i + 3] / 255;
+    if (mk <= 0 || d[i + 3] === 0) continue;
+    const v = fn(d[i], d[i + 1], d[i + 2]);
+    const kk = k * mk;
+    d[i] = clamp(Math.round(d[i] + (v[0] - d[i]) * kk), 0, 255);
+    d[i + 1] = clamp(Math.round(d[i + 1] + (v[1] - d[i + 1]) * kk), 0, 255);
+    d[i + 2] = clamp(Math.round(d[i + 2] + (v[2] - d[i + 2]) * kk), 0, 255);
+  }
+  ctx.putImageData(id, 0, 0);
+}
+
+/* ── смарт-фильтры v4.0: применяются к произвольному канвасу ── */
+const SMART_FX_NAMES = {
+  'blur': 'Размытие по Гауссу',
+  'pixelate': 'Пикселизация',
+  'sharpen': 'Резкость',
+  'emboss': 'Тиснение',
+  'edges': 'Выделение краёв',
+};
+const SMART_FX_FIELDS = {
+  'blur': [{ key: 'radius', label: 'Радиус, px', type: 'range', min: 1, max: 50, value: 6 }],
+  'pixelate': [{ key: 'block', label: 'Ячейка, px', type: 'range', min: 2, max: 64, value: 8 }],
+  'sharpen': [], 'emboss': [], 'edges': [],
+};
+
+function convolveOnCanvas(canvas, kernel, offset){
+  const w = canvas.width, h = canvas.height;
+  const ctx = canvas.getContext('2d');
+  const src = ctx.getImageData(0, 0, w, h);
+  const s = src.data;
+  const out = ctx.createImageData(w, h);
+  const o = out.data;
+  for (let y = 0; y < h; y++){
+    for (let x = 0; x < w; x++){
+      const i = (y * w + x) * 4;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1){
+        o[i] = s[i]; o[i + 1] = s[i + 1]; o[i + 2] = s[i + 2]; o[i + 3] = s[i + 3];
+        continue;
+      }
+      for (let ch = 0; ch < 3; ch++){
+        let sum = 0, ki = 0;
+        for (let dy = -1; dy <= 1; dy++){
+          for (let dx = -1; dx <= 1; dx++){
+            sum += s[((y + dy) * w + (x + dx)) * 4 + ch] * kernel[ki++];
+          }
+        }
+        o[i + ch] = clamp(Math.round(sum + offset), 0, 255);
+      }
+      o[i + 3] = s[i + 3];
+    }
+  }
+  ctx.putImageData(out, 0, 0);
+}
+
+const SMART_FX = {
+  'blur': (canvas, p) => {
+    const src = mkCanvas(canvas.width, canvas.height);
+    src.getContext('2d').drawImage(canvas, 0, 0);
+    const cc = canvas.getContext('2d');
+    cc.clearRect(0, 0, canvas.width, canvas.height);
+    cc.filter = 'blur(' + clamp(Number(p.radius) || 4, 0, 100) + 'px)';
+    cc.drawImage(src, 0, 0);
+    cc.filter = 'none';
+  },
+  'pixelate': (canvas, p) => {
+    const b = clamp(Math.round(Number(p.block) || 8), 1, 200);
+    const sw = Math.max(1, Math.round(canvas.width / b));
+    const sh = Math.max(1, Math.round(canvas.height / b));
+    const small = mkCanvas(sw, sh);
+    const sc = small.getContext('2d');
+    sc.imageSmoothingEnabled = true;
+    sc.drawImage(canvas, 0, 0, sw, sh);
+    const cc = canvas.getContext('2d');
+    cc.clearRect(0, 0, canvas.width, canvas.height);
+    cc.imageSmoothingEnabled = false;
+    cc.drawImage(small, 0, 0, canvas.width, canvas.height);
+    cc.imageSmoothingEnabled = true;
+  },
+  'sharpen': (canvas) => convolveOnCanvas(canvas, [0, -1, 0, -1, 5, -1, 0, -1, 0], 0),
+  'emboss': (canvas) => convolveOnCanvas(canvas, [-2, -1, 0, -1, 1, 1, 0, 1, 2], 128),
+  'edges': (canvas) => convolveOnCanvas(canvas, [-1, -1, -1, -1, 8, -1, -1, -1, -1], 0),
+};
+
+/* шаг смарт-объекта: {kind:'fx', type, params} или {kind:'adj', type, params} */
+function applySmartStep(canvas, st){
+  if (!st) return;
+  if (st.kind === 'adj'){
+    applyAdjustmentToCanvas(canvas, st, 1);
+  } else if (SMART_FX[st.type]){
+    SMART_FX[st.type](canvas, st.params || {});
+  }
 }
 
 /* ── диалоги фильтров: {title, fields, run} ──

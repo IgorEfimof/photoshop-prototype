@@ -364,6 +364,47 @@ function redeyeFix(p){
   setStatus(fixed ? 'Красные глаза убраны (' + fixed + ' пикс.)' : 'Красный цвет в этой зоне не найден');
 }
 
+/* ── волшебная палочка v4.0: выделение области похожих соседних цветов ── */
+function magicWandAt(p){
+  const d = App.doc;
+  const sx = Math.round(p.x), sy = Math.round(p.y);
+  if (sx < 0 || sy < 0 || sx >= d.width || sy >= d.height) return;
+  const flat = getFlattened();
+  const w = d.width, h = d.height;
+  const s = flat.getContext('2d').getImageData(0, 0, w, h).data;
+  const idx = (sy * w + sx) * 4;
+  const tr = s[idx], tg = s[idx + 1], tb = s[idx + 2], ta = s[idx + 3];
+  const tol = App.wandTolerance * 2.55;
+  const match = (i) => Math.abs(s[i] - tr) <= tol && Math.abs(s[i + 1] - tg) <= tol &&
+                       Math.abs(s[i + 2] - tb) <= tol && Math.abs(s[i + 3] - ta) <= tol;
+  const seen = new Uint8Array(w * h);
+  const mask = mkCanvas(w, h);
+  const mc = mask.getContext('2d');
+  const out = mc.createImageData(w, h);
+  const m = out.data;
+  let n = 0;
+  const stack = [[sx, sy]];
+  while (stack.length){
+    const [x, y] = stack.pop();
+    let left = x, right = x;
+    const row = y * w;
+    while (left > 0 && !seen[row + left - 1] && match((row + left - 1) * 4)) left--;
+    while (right < w - 1 && !seen[row + right + 1] && match((row + right + 1) * 4)) right++;
+    for (let i = left; i <= right; i++){
+      const q = row + i;
+      if (seen[q]) continue;
+      seen[q] = 1;
+      m[q * 4] = 255; m[q * 4 + 1] = 255; m[q * 4 + 2] = 255; m[q * 4 + 3] = 255;
+      n++;
+      if (y > 0 && !seen[q - w] && match((q - w) * 4)) stack.push([i, y - 1]);
+      if (y < h - 1 && !seen[q + w] && match((q + w) * 4)) stack.push([i, y + 1]);
+    }
+  }
+  mc.putImageData(out, 0, 0);
+  if (!n){ setStatus('Палочка: ни одного похожего пикселя'); return; }
+  makeSelectionFromMask(mask, 'Волшебная палочка: ' + n + ' пикс., допуск ' + App.wandTolerance + ' (граница не отображается)');
+}
+
 /* ── многоугольное лассо ── */
 function polyLassoAddPoint(p){
   if (polyPts && polyPts.length >= 3){
@@ -785,6 +826,9 @@ function onPointerDown(e){
   } else if (t === 'fill'){
     ptr.down = false;
     bucketFill(p);
+  } else if (t === 'wand'){
+    ptr.down = false;
+    magicWandAt(p);
   } else if (t === 'gradient'){
     beginStroke('Градиент', 'over', 1);
     gradDrag = { start: p };

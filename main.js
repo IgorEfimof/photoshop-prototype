@@ -422,6 +422,9 @@ function registerActions(){
       addLayerMask(true);
     },
     'layer-mask-delete': () => deleteLayerMask(),
+    'layer-center': () => { if (App.doc) centerLayerContent(); },
+    'smart-convert': () => { if (App.doc) convertToSmartObject(); },
+    'smart-edit': () => openSmartDialog(activeLayer()),
 
     /* выделение по цвету и проект */
     'select-color-range': () => openColorRangeDialog(),
@@ -462,17 +465,20 @@ function registerActions(){
   ACTIONS['adj-invert'] = () => adjInvert();
   ACTIONS['adj-gray'] = () => adjGrayscale();
   ACTIONS['adj-sepia'] = () => adjSepia();
+  ACTIONS['adj-curves'] = () => openCurvesDialog(null);
   ACTIONS['fx-sharpen'] = () => fxSharpen();
   ACTIONS['fx-emboss'] = () => fxEmboss();
   ACTIONS['fx-edges'] = () => fxEdges();
 }
 
-/* ── горячие клавиши ── */
+/* ── горячие клавиши ──
+   Как в Photoshop: W — волшебная палочка, O — осветлитель/затемнитель,
+   M — переключение прямоугольного/овального выделения. */
 const TOOL_KEYS = {
-  KeyV: 'move', KeyM: 'marquee-rect', KeyO: 'marquee-ellipse', KeyL: 'lasso',
+  KeyV: 'move', KeyM: 'marquee-rect', KeyO: 'dodgeburn', KeyL: 'lasso',
   KeyB: 'brush', KeyN: 'pencil', KeyE: 'eraser', KeyG: 'fill', KeyR: 'gradient',
   KeyT: 'text', KeyU: 'shape', KeyC: 'crop', KeyI: 'eyedropper', KeyS: 'stamp',
-  KeyW: 'dodgeburn', KeyF: 'smudge', KeyK: 'blurbrush', KeyQ: 'lasso-poly',
+  KeyW: 'wand', KeyF: 'smudge', KeyK: 'blurbrush', KeyQ: 'lasso-poly',
   KeyP: 'pen', KeyA: 'redeye', KeyH: 'hand', KeyZ: 'zoom',
 };
 
@@ -528,6 +534,12 @@ function initKeyboard(){
     if (e.code === 'BracketRight'){ e.preventDefault(); nudgeBrushSize(2); return; }
     if (code === 'KeyX'){ const t = App.fg; App.fg = App.bg; App.bg = t; updateSwatches(); return; }
     if (code === 'KeyD'){ App.fg = '#000000'; App.bg = '#ffffff'; updateSwatches(); return; }
+
+    /* M — как в Photoshop: переключение прямоугольного и овального выделения */
+    if (code === 'KeyM' && !ctrl){
+      setTool(App.tool === 'marquee-rect' ? 'marquee-ellipse' : 'marquee-rect');
+      return;
+    }
 
     if (TOOL_KEYS[code] && !ctrl){ setTool(TOOL_KEYS[code]); return; }
   });

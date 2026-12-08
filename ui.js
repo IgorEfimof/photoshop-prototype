@@ -160,6 +160,9 @@ function setToolOptions(t){
     if (t === 'pencil') html += optHint('Карандаш рисует жёсткими штрихами');
   } else if (t === 'fill'){
     html = optRange('optTol', 'Допуск', 0, 100, App.fillTolerance);
+  } else if (t === 'wand'){
+    html = optRange('optWandTol', 'Допуск', 0, 100, App.wandTolerance) +
+      optHint('Клик — выделить область похожих соседних цветов (как заливка, но выделением)');
   } else if (t === 'gradient'){
     html = '<span class="opt"><label>Тип</label><select id="optGradType">' +
       '<option value="linear">Линейный</option><option value="radial">Радиальный</option></select></span>' +
@@ -222,6 +225,8 @@ function setToolOptions(t){
     if (document.getElementById('optOpacity')) bindRange('optOpacity', App.brush, 'opacity');
   } else if (t === 'fill'){
     bindRange('optTol', App, 'fillTolerance');
+  } else if (t === 'wand'){
+    bindRange('optWandTol', App, 'wandTolerance');
   } else if (t === 'gradient'){
     const gt = document.getElementById('optGradType');
     const gm = document.getElementById('optGradMode');
@@ -299,6 +304,7 @@ function refreshLayers(){
   for (let i = d.layers.length - 1; i >= 0; i--){
     const l = d.layers[i];
     const isAdj = l.kind === 'adjustment';
+    const isSmart = l.kind === 'smart';
     const isText = l.meta && l.meta.kind === 'text';
     const row = document.createElement('div');
     row.className = 'layer-row' + (i === d.active ? ' active' : '');
@@ -306,9 +312,10 @@ function refreshLayers(){
       '<span class="eye ' + (l.visible ? '' : 'off') + '" title="Показать/скрыть">👁</span>' +
       '<canvas width="52" height="40"></canvas>' +
       '<span class="lname" title="' +
-      (isAdj ? 'Двойной клик — параметры коррекции' : isText ? 'Двойной клик — изменить текст' : 'Двойной клик — переименовать') +
+      (isAdj ? 'Двойной клик — параметры коррекции' : isSmart ? 'Двойной клик — стек фильтров и оригинал' : isText ? 'Двойной клик — изменить текст' : 'Двойной клик — переименовать') +
       '">' +
       (isAdj ? '<b class="abadge" title="Корректирующий слой">A&nbsp;</b>' : '') +
+      (isSmart ? '<b class="sbadge" title="Смарт-объект">S&nbsp;</b>' : '') +
       (isText ? '<b class="tbadge" title="Редактируемый текст">T&nbsp;</b>' : '') +
       escapeHtml(l.name) + '</span>' +
       (l.mask ? '<span class="maskchip' + (l.editMask ? ' on' : '') +
@@ -336,7 +343,11 @@ function refreshLayers(){
     });
     row.querySelector('.lname').addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      if (isAdj) openAdjParamsDialog(l.adj.type, l);
+      if (isAdj){
+        if (l.adj && l.adj.type === 'curves') openCurvesDialog(l);
+        else openAdjParamsDialog(l.adj.type, l);
+      }
+      else if (isSmart) openSmartDialog(l);
       else if (isText) openTextDialog(null, l.meta);
       else renameLayerInline(row, l);
     });
@@ -418,6 +429,38 @@ function openLayerStyleDialog(){
   });
 }
 
+/* ── контуры: общее действие (выделение / заливка / обводка) ── */
+function applyContourAction(a, pts, label){
+  const path = penBuildPath(pts);
+  path.closePath();
+  if (a === 'sel'){
+    makeSelection(path);
+    setStatus('Из контура «' + label + '» создано выделение');
+  } else if (a === 'fill'){
+    const d = App.doc;
+    const temp = mkCanvas(d.width, d.height);
+    const tc = temp.getContext('2d');
+    tc.fillStyle = App.fg;
+    tc.fill(path);
+    maskTemp(temp);
+    activeLayer().canvas.getContext('2d').drawImage(temp, 0, 0);
+    pushHistory('Заливка контура');
+    if (typeof refreshThumbs === 'function') refreshThumbs();
+    requestRender();
+    setStatus('Контур «' + label + '» залит основным цветом');
+  } else if (a === 'stroke'){
+    beginStroke('Обводка контура', 'over', App.brush.opacity / 100);
+    stampPoint({ x: pts[0].ax, y: pts[0].ay });
+    let prev = { x: pts[0].ax, y: pts[0].ay };
+    for (const s of penSamplePoints(pts, 24)){
+      strokeLine(prev, s);
+      prev = s;
+    }
+    endStroke();
+    setStatus('Контур «' + label + '» обведён кистью');
+  }
+}
+
 /* ── перо: действие с замкнутым контуром ── */
 function openPenDialog(path, pts){
   openDialog({
@@ -426,38 +469,18 @@ function openPenDialog(path, pts){
       { key: 'action', label: 'Действие', type: 'select', value: 'sel',
         options: [['sel', 'Образовать выделенную область'],
                   ['fill', 'Залить контур основным цветом'],
-                  ['stroke', 'Обвести контур кистью']] },
+                  ['stroke', 'Обвести контур кистью'],
+                  ['save', 'Сохранить контур в панель «Контуры»']] },
       { key: 'width', label: 'Толщина обводки, px', type: 'number', min: 1, max: 60, value: App.brush.size },
     ],
     onOK: (v) => {
-      if (v.action === 'sel'){
-        makeSelection(path);
-        setStatus('Из контура пера создано выделение');
-      } else if (v.action === 'fill'){
-        const d = App.doc;
-        const temp = mkCanvas(d.width, d.height);
-        const tc = temp.getContext('2d');
-        tc.fillStyle = App.fg;
-        tc.fill(path);
-        maskTemp(temp);
-        activeLayer().canvas.getContext('2d').drawImage(temp, 0, 0);
-        pushHistory('Заливка контура');
-        if (typeof refreshThumbs === 'function') refreshThumbs();
-        requestRender();
-        setStatus('Контур залит основным цветом');
-      } else {
-        App.brush.size = clamp(v.width, 1, 300);
-        beginStroke('Обводка контура', 'over', App.brush.opacity / 100);
-        const samples = penSamplePoints(pts, 24);
-        stampPoint({ x: pts[0].ax, y: pts[0].ay });
-        let prev = { x: pts[0].ax, y: pts[0].ay };
-        for (const s of samples){
-          strokeLine(prev, s);
-          prev = s;
-        }
-        endStroke();
-        setStatus('Контур обведён кистью, толщина ' + App.brush.size + ' px');
+      if (v.action === 'stroke') App.brush.size = clamp(v.width, 1, 300);
+      if (v.action === 'save'){
+        savePtsToPaths(pts);
+        setStatus('Контур сохранён в панели «Контуры» (' + pts.length + ' точек)');
+        return;
       }
+      applyContourAction(v.action, pts, 'пера');
     },
   });
 }
@@ -469,11 +492,15 @@ function openAdjustmentLayerDialog(){
   openDialog({
     title: 'Новый корректирующий слой (действует на всё под ним, исходник не меняется)',
     fields: [{ key: 'type', label: 'Тип коррекции', type: 'select', value: 'bc', options: opts }],
-    onOK: (v) => openAdjParamsDialog(v.type, null),
+    onOK: (v) => {
+      if (v.type === 'curves'){ openCurvesDialog(null); return; }
+      openAdjParamsDialog(v.type, null);
+    },
   });
 }
 
 function openAdjParamsDialog(type, layer){
+  if (type === 'curves'){ openCurvesDialog(layer); return; }
   const def = ADJUSTMENTS[type];
   if (!def){ setStatus('Неизвестный тип коррекции'); return; }
   const params = layer && layer.adj ? layer.adj.params : {};
@@ -536,17 +563,302 @@ function openColorRangeDialog(){
   });
 }
 
+/* ── кривые v4.0: интерактивный редактор (точки, каналы) ── */
+function openCurvesDialog(layer){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  const root = document.getElementById('modalroot');
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  back.innerHTML = '<div class="modal"><h2>' +
+    (layer ? 'Корректирующий слой «Кривые»' : 'Кривые (запекается в активный слой)') + '</h2>' +
+    '<div class="modal-body">' +
+    '<div class="curves-channels">' +
+    ['rgb', 'r', 'g', 'b'].map(ch =>
+      '<button class="curves-ch' + (ch === 'rgb' ? ' active' : '') + '" data-ch="' + ch + '">' +
+      ({ rgb: 'RGB', r: 'Красный', g: 'Зелёный', b: 'Синий' })[ch] + '</button>').join('') +
+    '</div>' +
+    '<canvas class="curves-canvas" width="256" height="256"></canvas>' +
+    '<div class="curves-hint">Клик — добавить точку, тянуть — переместить, двойной клик по точке — удалить.</div>' +
+    '</div>' +
+    '<div class="modal-foot"><button class="btn-cancel">Отмена</button>' +
+    '<button class="primary btn-ok">OK</button></div></div>';
+  root.appendChild(back);
+
+  const cv = back.querySelector('.curves-canvas');
+  const chBtns = back.querySelectorAll('.curves-ch');
+  const state = { rgb: [[0, 0], [255, 255]], r: null, g: null, b: null, ch: 'rgb' };
+  if (layer && layer.adj && layer.adj.type === 'curves'){
+    const src = layer.adj.params;
+    for (const k of ['rgb', 'r', 'g', 'b']){
+      if (Array.isArray(src[k])) state[k] = src[k].map(q => [q[0], q[1]]);
+    }
+  }
+  const pts = () => state[state.ch] || (state[state.ch] = [[0, 0], [255, 255]]);
+
+  const draw = () => {
+    const c = cv.getContext('2d');
+    c.fillStyle = '#20222a';
+    c.fillRect(0, 0, 256, 256);
+    c.strokeStyle = '#34363f';
+    c.lineWidth = 1;
+    for (let i = 1; i < 4; i++){
+      c.beginPath();
+      c.moveTo(i * 64 + .5, 0); c.lineTo(i * 64 + .5, 256);
+      c.moveTo(0, i * 64 + .5); c.lineTo(256, i * 64 + .5);
+      c.stroke();
+    }
+    const lut = buildCurveLut(pts());
+    c.strokeStyle = '#7fb2ff';
+    c.lineWidth = 2;
+    c.beginPath();
+    for (let x = 0; x < 256; x++){
+      const y = 255 - lut[x];
+      if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
+    }
+    c.stroke();
+    c.fillStyle = '#ffd60a';
+    for (const q of pts()){
+      c.beginPath();
+      c.arc(q[0], 255 - q[1], 4, 0, Math.PI * 2);
+      c.fill();
+    }
+  };
+
+  const toCurve = (e) => {
+    const r = cv.getBoundingClientRect();
+    const k = 256 / r.width;
+    return [clamp((e.clientX - r.left) * k, 0, 255), clamp(255 - (e.clientY - r.top) * k, 0, 255)];
+  };
+  let dragIdx = -1;
+  cv.addEventListener('pointerdown', (e) => {
+    const [x, y] = toCurve(e);
+    const p = pts();
+    dragIdx = p.findIndex(q => Math.hypot(q[0] - x, q[1] - y) < 9);
+    if (dragIdx < 0){
+      p.push([Math.round(x), Math.round(y)]);
+      p.sort((a, b) => a[0] - b[0]);
+      dragIdx = p.findIndex(q => q[0] === Math.round(x) && q[1] === Math.round(y));
+    }
+    try{ cv.setPointerCapture(e.pointerId); }catch(err){ /* ок */ }
+    draw();
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (dragIdx < 0) return;
+    const [x, y] = toCurve(e);
+    const p = pts();
+    if (dragIdx === 0){ p[0][0] = 0; p[0][1] = Math.round(y); }
+    else if (dragIdx === p.length - 1){ p[dragIdx][0] = 255; p[dragIdx][1] = Math.round(y); }
+    else {
+      p[dragIdx] = [Math.round(x), Math.round(y)];
+      p.sort((a, b) => a[0] - b[0]);
+      dragIdx = p.findIndex(q => q[0] === Math.round(x) && q[1] === Math.round(y));
+    }
+    draw();
+  });
+  cv.addEventListener('pointerup', () => { dragIdx = -1; });
+  cv.addEventListener('dblclick', (e) => {
+    const [x, y] = toCurve(e);
+    const p = pts();
+    if (p.length <= 2) return;
+    const i = p.findIndex(q => Math.hypot(q[0] - x, q[1] - y) < 9);
+    if (i > 0 && i < p.length - 1){ p.splice(i, 1); draw(); }
+  });
+  chBtns.forEach(b => b.addEventListener('click', () => {
+    state.ch = b.dataset.ch;
+    chBtns.forEach(x => x.classList.toggle('active', x === b));
+    draw();
+  }));
+
+  const close = () => { back.remove(); document.removeEventListener('keydown', esc); };
+  const esc = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', esc);
+  back.querySelector('.btn-cancel').addEventListener('click', close);
+  back.querySelector('.btn-ok').addEventListener('click', () => {
+    close();
+    const params = {
+      rgb: state.rgb.map(q => [q[0], q[1]]),
+      r: state.r, g: state.g, b: state.b,
+    };
+    if (layer){
+      layer.adj = { type: 'curves', params };
+      pushHistory('Кривые (коррекция)');
+      requestRender();
+      setStatus('Кривые обновлены. Маска корректирующего слоя ограничивает действие');
+    } else {
+      const fn = ADJUSTMENTS.curves.map(params);
+      colorOp('Кривые', fn);
+      setStatus('Кривые применены к активному слою');
+    }
+  });
+  draw();
+}
+
+/* ── смарт-объекты v4.0: стек фильтров и оригинал ── */
+const SMART_ADD = [
+  ['fx:blur', 'Размытие по Гауссу'], ['fx:pixelate', 'Пикселизация'], ['fx:sharpen', 'Резкость'],
+  ['fx:emboss', 'Тиснение'], ['fx:edges', 'Выделение краёв'],
+  ['adj:bc', 'Яркость/Контраст'], ['adj:levels', 'Уровни'], ['adj:hsl', 'Тон/Насыщенность'],
+  ['adj:balance', 'Баланс цвета'], ['adj:poster', 'Постеризация'], ['adj:threshold', 'Порог'],
+  ['adj:invert', 'Инверсия'], ['adj:gray', 'Чёрно-белый'], ['adj:sepia', 'Сепия'],
+];
+
+function smartStepName(s){
+  return s.kind === 'adj'
+    ? (ADJUSTMENTS[s.type] ? ADJUSTMENTS[s.type].name : s.type)
+    : (SMART_FX_NAMES[s.type] || s.type);
+}
+
+function openSmartDialog(layer){
+  if (!layer || !layer.smart){ setStatus('Активный слой — не смарт-объект (Слой → Преобразовать в смарт-объект)'); return; }
+  const root = document.getElementById('modalroot');
+  const back = document.createElement('div');
+  back.className = 'modal-back';
+  const listHtml = () => layer.smart.steps.length
+    ? '<ul class="smart-list">' + layer.smart.steps.map((s, i) =>
+        '<li><span>' + (i + 1) + '. ' + escapeHtml(smartStepName(s)) + '</span>' +
+        '<button class="smart-del" data-i="' + i + '" title="Удалить шаг">✖</button></li>').join('') + '</ul>'
+    : '<div class="smart-empty">Фильтров нет — содержимое совпадает с оригиналом</div>';
+  back.innerHTML = '<div class="modal"><h2>Смарт-объект «' + escapeHtml(layer.name) + '»</h2>' +
+    '<div class="modal-body">' +
+    '<div class="smart-addrow"><select id="smartFtype">' +
+    SMART_ADD.map(o => '<option value="' + o[0] + '">' + o[1] + '</option>').join('') +
+    '</select><button id="smartAdd" class="primary">＋ Добавить фильтр</button></div>' +
+    '<div id="smartSteps">' + listHtml() + '</div>' +
+    '<button id="smartReset">↺ Вернуть оригинал (убрать все фильтры)</button>' +
+    '<div class="curves-hint">Фильтры применяются к оригиналу неоразрушительно: удаление шага пересобирает содержимое.</div>' +
+    '</div>' +
+    '<div class="modal-foot"><button class="primary btn-ok">Готово</button></div></div>';
+  root.appendChild(back);
+
+  const stepsEl = back.querySelector('#smartSteps');
+  const redraw = () => {
+    stepsEl.innerHTML = listHtml();
+    stepsEl.querySelectorAll('.smart-del').forEach(b => b.addEventListener('click', () => {
+      layer.smart.steps.splice(Number(b.dataset.i), 1);
+      rebuildSmart(layer);
+      pushHistory('Удаление смарт-фильтра');
+      if (typeof refreshThumbs === 'function') refreshThumbs();
+      requestRender();
+      redraw();
+    }));
+  };
+  redraw();
+
+  back.querySelector('#smartAdd').addEventListener('click', () => {
+    const val = back.querySelector('#smartFtype').value.split(':');
+    const kind = val[0], type = val[1];
+    const fields = kind === 'adj' ? (ADJUSTMENTS[type] ? ADJUSTMENTS[type].fields : []) : SMART_FX_FIELDS[type];
+    const title = kind === 'adj' ? ADJUSTMENTS[type].name : SMART_FX_NAMES[type];
+    openDialog({
+      title: 'Смарт-фильтр: ' + title,
+      fields: fields.length ? fields : [{ key: 'ok', label: 'У фильтра нет настроек', type: 'text', value: '' }],
+      onOK: (v) => {
+        const p = {};
+        for (const f of fields) p[f.key] = v[f.key];
+        layer.smart.steps.push(kind === 'adj' ? { kind: 'adj', type, params: p } : { kind: 'fx', type, params: p });
+        rebuildSmart(layer);
+        pushHistory('Смарт-фильтр');
+        if (typeof refreshThumbs === 'function') refreshThumbs();
+        requestRender();
+        redraw();
+      },
+    });
+  });
+
+  back.querySelector('#smartReset').addEventListener('click', () => {
+    layer.smart.steps = [];
+    rebuildSmart(layer);
+    pushHistory('Сброс смарт-объекта');
+    if (typeof refreshThumbs === 'function') refreshThumbs();
+    requestRender();
+    redraw();
+    setStatus('Оригинал смарт-объекта восстановлен — все фильтры убраны');
+  });
+
+  back.querySelector('.btn-ok').addEventListener('click', () => back.remove());
+  const esc = (e) => { if (e.key === 'Escape') back.remove(); };
+  document.addEventListener('keydown', esc);
+}
+
+/* ── панель контуров v4.0 ── */
+let pathCounter = 1;
+
+function savePtsToPaths(pts){
+  App.paths.push({
+    name: 'Контур ' + (pathCounter++),
+    pts: pts.map(q => ({ ax: q.ax, ay: q.ay, hx: q.hx, hy: q.hy })),
+  });
+  refreshPaths();
+}
+
+function saveCurrentPath(){
+  if (!penPts || penPts.length < 2){ setStatus('Сначала постройте контур пером (P): минимум 2 точки'); return; }
+  savePtsToPaths(penPts);
+  penPts = null;
+  penDrag = null;
+  requestOverlay();
+  setStatus('Контур сохранён в панели «Контуры»');
+}
+
+function refreshPaths(){
+  const list = document.getElementById('pathsList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!App.paths.length){
+    list.innerHTML = '<div class="paths-empty">Контуров нет. Перо (P) → кнопка ＋</div>';
+    return;
+  }
+  App.paths.forEach((pa, i) => {
+    const row = document.createElement('div');
+    row.className = 'path-row';
+    row.innerHTML = '<span class="pname" title="' + escapeHtml(pa.name) + '">◆ ' + escapeHtml(pa.name) + '</span>' +
+      '<span class="path-btns">' +
+      '<button data-a="sel" title="Выделить область">◌</button>' +
+      '<button data-a="fill" title="Залить основным цветом">▩</button>' +
+      '<button data-a="stroke" title="Обвести кистью">✎</button>' +
+      '<button data-a="edit" title="Загрузить в перо для правки">✏</button>' +
+      '<button data-a="del" title="Удалить">🗑</button></span>';
+    row.querySelectorAll('button').forEach(b => b.addEventListener('click', () => pathAction(i, b.dataset.a)));
+    list.appendChild(row);
+  });
+}
+
+function pathAction(i, a){
+  const pa = App.paths[i];
+  if (!pa) return;
+  if (a === 'del'){
+    App.paths.splice(i, 1);
+    refreshPaths();
+    return;
+  }
+  if (a === 'edit'){
+    penPts = pa.pts.map(q => ({ ax: q.ax, ay: q.ay, hx: q.hx, hy: q.hy }));
+    penDrag = null;
+    setTool('pen');
+    requestOverlay();
+    setStatus('Контур «' + pa.name + '» загружен в перо: правьте точки или замкните (Enter)');
+    return;
+  }
+  applyContourAction(a, pa.pts, pa.name);
+}
+
 /* ── проект: сохранение и открытие (JSON со всеми слоями) ── */
 function buildProjectJSON(){
   const d = App.doc;
   return JSON.stringify({
-    app: 'photoshop-prototype', version: 3,
+    app: 'photoshop-prototype', version: 4,
     w: d.width, h: d.height, active: d.active,
     guides: App.guides, fg: App.fg, bg: App.bg,
+    paths: App.paths.map(p => ({ name: p.name, pts: p.pts })),
     layers: d.layers.map(l => ({
       id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
       blend: l.blend, x: l.x, y: l.y, kind: l.kind || 'pixel',
-      adj: l.adj || null, style: l.style, meta: l.meta,
+      adj: l.adj || null,
+      smart: l.smart ? {
+        steps: JSON.parse(JSON.stringify(l.smart.steps)),
+        orig: l.smart.orig.toDataURL('image/png'),
+      } : null,
+      style: l.style, meta: l.meta,
       maskOn: !!l.maskOn,
       maskData: l.mask ? l.mask.toDataURL('image/png') : null,
       data: l.canvas.toDataURL('image/png'),
@@ -584,6 +896,14 @@ async function openProjectJSON(text){
     l.adj = s.adj || null;
     l.canvas = mkCanvas(obj.w, obj.h);
     l.canvas.getContext('2d').drawImage(img, 0, 0);
+    if (s.smart){
+      const oimg = await loadImg(s.smart.orig);
+      const orig = mkCanvas(obj.w, obj.h);
+      orig.getContext('2d').drawImage(oimg, 0, 0);
+      l.kind = 'smart';
+      l.smart = { orig, steps: s.smart.steps ? JSON.parse(JSON.stringify(s.smart.steps)) : [] };
+      rebuildSmart(l);
+    }
     if (s.maskData){
       const mimg = await loadImg(s.maskData);
       l.mask = mkCanvas(obj.w, obj.h);
@@ -595,6 +915,8 @@ async function openProjectJSON(text){
   LAYER_ID = Math.max.apply(null, layers.map(l => l.id)) + 1;
   App.doc = { width: obj.w, height: obj.h, layers, active: clamp(obj.active || 0, 0, layers.length - 1) };
   App.guides = Array.isArray(obj.guides) ? obj.guides : [];
+  App.paths = Array.isArray(obj.paths) ? obj.paths : [];
+  pathCounter = App.paths.length + 1;
   if (obj.fg) App.fg = obj.fg;
   if (obj.bg) App.bg = obj.bg;
   App.selection = null;
@@ -611,7 +933,9 @@ async function openProjectJSON(text){
 }
 
 /* ── гистограмма ── */
-let histTimer = null;function updateHistogramSoon(){
+let histTimer = null;
+
+function updateHistogramSoon(){
   if (histTimer) clearTimeout(histTimer);
   histTimer = setTimeout(renderHistogram, 250);
 }
@@ -713,6 +1037,9 @@ function initUI(){
   document.getElementById('btnLayerMerge').addEventListener('click', () => dispatchAction('layer-merge'));
   const bm = document.getElementById('btnLayerMask');
   if (bm) bm.addEventListener('click', () => dispatchAction('layer-mask-add'));
+  const bp = document.getElementById('btnPathAdd');
+  if (bp) bp.addEventListener('click', saveCurrentPath);
+  refreshPaths();
 
   /* цвет */
   document.getElementById('fgInput').addEventListener('input', (e) => {
