@@ -294,26 +294,33 @@ function setTool(t){
   setToolOptions(t);
 }
 
-/* ── панель слоёв ── */
+/* ── панель слоёв: дерево с группами ── */
 function refreshLayers(){
   const list = document.getElementById('layersList');
   const d = App.doc;
   if (!d) return;
-  App.doc.active = clamp(App.doc.active, 0, d.layers.length - 1);
+  const flat = getFlatLayers();
+  App.doc.active = clamp(App.doc.active, 0, flat.length - 1);
   list.innerHTML = '';
-  for (let i = d.layers.length - 1; i >= 0; i--){
-    const l = d.layers[i];
+  flat.forEach((ent, fi) => {
+    const l = ent.layer;
+    const isGroup = l.kind === 'group';
     const isAdj = l.kind === 'adjustment';
     const isSmart = l.kind === 'smart';
     const isText = l.meta && l.meta.kind === 'text';
     const row = document.createElement('div');
-    row.className = 'layer-row' + (i === d.active ? ' active' : '');
+    row.className = 'layer-row' + (fi === d.active ? ' active' : '') + (isGroup ? ' group-row' : '');
+    row.style.paddingLeft = (6 + ent.depth * 16) + 'px';
     row.innerHTML =
+      (isGroup
+        ? '<span class="chevron' + (l.collapsed ? ' closed' : '') + '" title="Свернуть/развернуть группу">' + (l.collapsed ? '▸' : '▾') + '</span>'
+        : '<span class="chevron none"></span>') +
       '<span class="eye ' + (l.visible ? '' : 'off') + '" title="Показать/скрыть">👁</span>' +
       '<canvas width="52" height="40"></canvas>' +
       '<span class="lname" title="' +
-      (isAdj ? 'Двойной клик — параметры коррекции' : isSmart ? 'Двойной клик — стек фильтров и оригинал' : isText ? 'Двойной клик — изменить текст' : 'Двойной клик — переименовать') +
+      (isAdj ? 'Двойной клик — параметры коррекции' : isSmart ? 'Двойной клик — стек фильтров и оригинал' : isText ? 'Двойной клик — изменить текст' : isGroup ? 'Двойной клик — переименовать группу' : 'Двойной клик — переименовать') +
       '">' +
+      (isGroup ? '<b class="gbadge" title="Группа">G&nbsp;</b>' : '') +
       (isAdj ? '<b class="abadge" title="Корректирующий слой">A&nbsp;</b>' : '') +
       (isSmart ? '<b class="sbadge" title="Смарт-объект">S&nbsp;</b>' : '') +
       (isText ? '<b class="tbadge" title="Редактируемый текст">T&nbsp;</b>' : '') +
@@ -323,7 +330,14 @@ function refreshLayers(){
     const thumb = row.querySelector('canvas');
     const tc = thumb.getContext('2d');
     const k = Math.min(52 / d.width, 40 / d.height);
-    if (isAdj){
+    if (isGroup){
+      tc.strokeStyle = '#5a8bd6';
+      tc.lineWidth = 2;
+      tc.strokeRect(6, 8, 40, 26);
+      tc.fillStyle = '#5a8bd6';
+      tc.font = 'bold 14px Arial';
+      tc.fillText('G', 21, 27);
+    } else if (isAdj){
       tc.fillStyle = '#39c46f';
       tc.font = 'bold 20px Arial';
       tc.fillText('◐', 18, 27);
@@ -338,8 +352,15 @@ function refreshLayers(){
       requestRender();
     });
     row.addEventListener('click', () => {
-      App.doc.active = i;
+      App.doc.active = fi;
       refreshLayers();
+    });
+    const chev = row.querySelector('.chevron');
+    if (isGroup && chev) chev.addEventListener('click', (e) => {
+      e.stopPropagation();
+      l.collapsed = !l.collapsed;
+      refreshLayers();
+      requestRender();
     });
     row.querySelector('.lname').addEventListener('dblclick', (e) => {
       e.stopPropagation();
@@ -354,7 +375,7 @@ function refreshLayers(){
     const chip = row.querySelector('.maskchip');
     if (chip) chip.addEventListener('click', (e) => {
       e.stopPropagation();
-      App.doc.active = i;
+      App.doc.active = fi;
       l.editMask = !l.editMask;
       setTool('brush');
       refreshLayers();
@@ -363,7 +384,7 @@ function refreshLayers(){
         : 'Рисование по маске выключено — снова редактируется содержимое');
     });
     list.appendChild(row);
-  }
+  });
   const act = activeLayer();
   const bs = document.getElementById('blendSelect');
   bs.value = act.blend;
@@ -843,26 +864,33 @@ function pathAction(i, a){
 }
 
 /* ── проект: сохранение и открытие (JSON со всеми слоями) ── */
+function projectLayer(l){
+  const s = {
+    id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
+    blend: l.blend, x: l.x || 0, y: l.y || 0, kind: l.kind || 'pixel',
+    adj: l.adj || null,
+    smart: l.smart ? {
+      steps: JSON.parse(JSON.stringify(l.smart.steps)),
+      orig: l.smart.orig.toDataURL('image/png'),
+    } : null,
+    collapsed: !!l.collapsed,
+    style: l.style, meta: l.meta,
+    maskOn: !!l.maskOn,
+    maskData: l.mask ? l.mask.toDataURL('image/png') : null,
+    data: l.canvas ? l.canvas.toDataURL('image/png') : null,
+  };
+  if (l.kind === 'group') s.children = (l.children || []).map(projectLayer);
+  return s;
+}
+
 function buildProjectJSON(){
   const d = App.doc;
   return JSON.stringify({
-    app: 'photoshop-prototype', version: 4,
+    app: 'photoshop-prototype', version: 5,
     w: d.width, h: d.height, active: d.active,
     guides: App.guides, fg: App.fg, bg: App.bg,
     paths: App.paths.map(p => ({ name: p.name, pts: p.pts })),
-    layers: d.layers.map(l => ({
-      id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
-      blend: l.blend, x: l.x, y: l.y, kind: l.kind || 'pixel',
-      adj: l.adj || null,
-      smart: l.smart ? {
-        steps: JSON.parse(JSON.stringify(l.smart.steps)),
-        orig: l.smart.orig.toDataURL('image/png'),
-      } : null,
-      style: l.style, meta: l.meta,
-      maskOn: !!l.maskOn,
-      maskData: l.mask ? l.mask.toDataURL('image/png') : null,
-      data: l.canvas.toDataURL('image/png'),
-    })),
+    layers: d.layers.map(projectLayer),
   });
 }
 
@@ -877,6 +905,42 @@ function saveProject(){
   setStatus('Проект сохранён: project.photoshop.json (слоёв: ' + App.doc.layers.length + ')');
 }
 
+async function openProjectLayer(s, w, h){
+  const l = newLayer(s.name);
+  l.id = s.id;
+  l.visible = s.visible; l.opacity = s.opacity;
+  l.blend = s.blend; l.x = s.x || 0; l.y = s.y || 0;
+  l.style = s.style || defaultLayerStyle();
+  l.meta = s.meta || null;
+  l.kind = s.kind || 'pixel';
+  l.adj = s.adj || null;
+  l.collapsed = !!s.collapsed;
+  if (l.kind === 'group'){
+    l.canvas = null;
+    l.children = [];
+    for (const cs of (s.children || [])) l.children.push(await openProjectLayer(cs, w, h));
+    return l;
+  }
+  const img = await loadImg(s.data);
+  l.canvas = mkCanvas(w, h);
+  l.canvas.getContext('2d').drawImage(img, 0, 0);
+  if (s.smart){
+    const oimg = await loadImg(s.smart.orig);
+    const orig = mkCanvas(w, h);
+    orig.getContext('2d').drawImage(oimg, 0, 0);
+    l.kind = 'smart';
+    l.smart = { orig, steps: s.smart.steps ? JSON.parse(JSON.stringify(s.smart.steps)) : [] };
+    rebuildSmart(l);
+  }
+  if (s.maskData){
+    const mimg = await loadImg(s.maskData);
+    l.mask = mkCanvas(w, h);
+    l.mask.getContext('2d').drawImage(mimg, 0, 0);
+    l.maskOn = s.maskOn !== false;
+  }
+  return l;
+}
+
 async function openProjectJSON(text){
   let obj;
   try { obj = JSON.parse(text); } catch (err){ setStatus('Файл проекта повреждён (не JSON)'); return; }
@@ -884,36 +948,10 @@ async function openProjectJSON(text){
     setStatus('Это не файл проекта ФотоШоп-прототипа'); return;
   }
   const layers = [];
-  for (const s of obj.layers){
-    const img = await loadImg(s.data);
-    const l = newLayer(s.name);
-    l.id = s.id;
-    l.visible = s.visible; l.opacity = s.opacity;
-    l.blend = s.blend; l.x = s.x || 0; l.y = s.y || 0;
-    l.style = s.style || defaultLayerStyle();
-    l.meta = s.meta || null;
-    l.kind = s.kind || 'pixel';
-    l.adj = s.adj || null;
-    l.canvas = mkCanvas(obj.w, obj.h);
-    l.canvas.getContext('2d').drawImage(img, 0, 0);
-    if (s.smart){
-      const oimg = await loadImg(s.smart.orig);
-      const orig = mkCanvas(obj.w, obj.h);
-      orig.getContext('2d').drawImage(oimg, 0, 0);
-      l.kind = 'smart';
-      l.smart = { orig, steps: s.smart.steps ? JSON.parse(JSON.stringify(s.smart.steps)) : [] };
-      rebuildSmart(l);
-    }
-    if (s.maskData){
-      const mimg = await loadImg(s.maskData);
-      l.mask = mkCanvas(obj.w, obj.h);
-      l.mask.getContext('2d').drawImage(mimg, 0, 0);
-      l.maskOn = s.maskOn !== false;
-    }
-    layers.push(l);
-  }
-  LAYER_ID = Math.max.apply(null, layers.map(l => l.id)) + 1;
-  App.doc = { width: obj.w, height: obj.h, layers, active: clamp(obj.active || 0, 0, layers.length - 1) };
+  for (const s of obj.layers) layers.push(await openProjectLayer(s, obj.w, obj.h));
+  const flatCount = getFlatLayers().length;
+  LAYER_ID = Math.max.apply(null, collectLayerIds(obj.layers)) + 1;
+  App.doc = { width: obj.w, height: obj.h, layers, active: clamp(obj.active || 0, 0, flatCount - 1) };
   App.guides = Array.isArray(obj.guides) ? obj.guides : [];
   App.paths = Array.isArray(obj.paths) ? obj.paths : [];
   pathCounter = App.paths.length + 1;
@@ -929,7 +967,16 @@ async function openProjectJSON(text){
   refreshAllUI();
   zoomFit();
   requestRender(); requestOverlay();
-  setStatus('Проект открыт: ' + obj.w + '×' + obj.h + ', слоёв: ' + layers.length);
+  setStatus('Проект открыт: ' + obj.w + '×' + obj.h + ' (v' + obj.version + ')');
+}
+
+function collectLayerIds(list){
+  const out = [];
+  for (const s of list){
+    out.push(s.id);
+    if (s.kind === 'group' && Array.isArray(s.children)) out.push.apply(out, collectLayerIds(s.children));
+  }
+  return out;
 }
 
 /* ── гистограмма ── */
@@ -1035,6 +1082,8 @@ function initUI(){
   document.getElementById('btnLayerUp').addEventListener('click', () => dispatchAction('layer-up'));
   document.getElementById('btnLayerDown').addEventListener('click', () => dispatchAction('layer-down'));
   document.getElementById('btnLayerMerge').addEventListener('click', () => dispatchAction('layer-merge'));
+  const bg = document.getElementById('btnLayerGroup');
+  if (bg) bg.addEventListener('click', () => dispatchAction('layer-group-from'));
   const bm = document.getElementById('btnLayerMask');
   if (bm) bm.addEventListener('click', () => dispatchAction('layer-mask-add'));
   const bp = document.getElementById('btnPathAdd');

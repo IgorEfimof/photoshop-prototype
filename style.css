@@ -131,6 +131,14 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
 .layer-row .tbadge{color:var(--accent2); font-weight:800}
 .layer-row .abadge{color:#39c46f; font-weight:800}
 .layer-row .sbadge{color:#7fb2ff; font-weight:800}
+.layer-row .gbadge{color:#9fc3ff; font-weight:800}
+.layer-row.group-row{background:#ffffff0a}
+.layer-row.group-row.active{background:var(--panel3)}
+.layer-row .chevron{
+  width:14px; text-align:center; color:var(--muted); cursor:pointer; flex:none;
+  font-size:10px;
+}
+.layer-row .chevron.none{cursor:default}
 .layer-row .maskchip{
   flex:none; cursor:pointer; font-size:13px; padding:2px 5px; border-radius:4px;
   color:var(--muted); border:1px solid transparent;
@@ -191,6 +199,15 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
 .modal-foot .primary{background:var(--accent); border-color:var(--accent); color:#fff}
 .check-row{display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px}
 
+/* ── экранные режимы (клавиша F) ── */
+body.screen-1 #rightpanels{display:none}
+body.screen-1 #workspace{grid-template-columns:44px 1fr}
+body.screen-2 #menubar, body.screen-2 #optionsbar,
+body.screen-2 #rightpanels, body.screen-2 #toolbar,
+body.screen-2 #statusbar{display:none}
+body.screen-2 #workspace{grid-template-columns:1fr}
+body.screen-2 #scrollwrap{background:#000}
+
 /* ── мобильная версия ── */
 @media (max-width:880px){
   body{font-size:12px}
@@ -202,4 +219,5 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
   }
   .panel{min-width:210px; border-bottom:none; border-right:1px solid var(--border)}
   #layersList,#historyList{max-height:120px}
+  body.screen-1 #workspace{grid-template-columns:36px 1fr}
 }

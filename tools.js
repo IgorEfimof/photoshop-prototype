@@ -631,7 +631,7 @@ function transformMove(p){
 function applyTransform(){
   const t = App.transform;
   if (!t) return;
-  const l = App.doc.layers.find(x => x.id === t.layerId);
+  const l = findLayerById(App.doc.layers, t.layerId);
   if (l && (t.sx !== 1 || t.sy !== 1 || t.rot !== 0 || t.dx !== 0 || t.dy !== 0)){
     const c = mkCanvas(App.doc.width, App.doc.height);
     const cc = c.getContext('2d');
@@ -660,7 +660,7 @@ function cancelTransform(){
   setStatus('Трансформация отменена');
 }
 
-/* ── текст ── */
+/* ── текст v5.0: трекинг, межстрочный интервал, выравнивание, подчёркивание ── */
 function renderTextLayer(l){
   const m = l.meta;
   const lc = l.canvas.getContext('2d');
@@ -668,7 +668,27 @@ function renderTextLayer(l){
   lc.fillStyle = m.color;
   lc.font = (m.bold ? 'bold ' : '') + (m.italic ? 'italic ' : '') + m.size + 'px ' + m.family;
   lc.textBaseline = 'top';
-  m.text.split('\n').forEach((line, i) => lc.fillText(line, m.x, m.y + i * m.size * 1.25));
+  const lines = m.text.split('\n');
+  const lh = m.size * (m.lineHeight || 1.25);
+  const tr = m.tracking || 0;
+  lines.forEach((line, i) => {
+    /* ширина строки с трекингом */
+    let w = 0;
+    for (const ch of line) w += lc.measureText(ch).width + tr;
+    w -= tr;
+    let x = m.x;
+    if ((m.align || 'left') === 'center') x = m.x - w / 2;
+    else if (m.align === 'right') x = m.x - w;
+    let cx = x;
+    for (const ch of line){
+      const cw = lc.measureText(ch).width;
+      lc.fillText(ch, cx, m.y + i * lh);
+      if (m.underline){
+        lc.fillRect(cx, m.y + i * lh + m.size * 1.02, cw, Math.max(1, m.size / 15));
+      }
+      cx += cw + tr;
+    }
+  });
   l._styleDirty = true;
 }
 
@@ -686,15 +706,32 @@ function openTextDialog(pos, meta){
                   ['Courier New','Courier New'], ['Verdana','Verdana']] },
       { key: 'bold', label: 'Жирный', type: 'checkbox', value: src.bold },
       { key: 'italic', label: 'Курсив', type: 'checkbox', value: src.italic },
+      { key: 'underline', label: 'Подчёркивание', type: 'checkbox', value: !!src.underline },
+      { key: 'tracking', label: 'Трекинг (межбуквенный интервал), px', type: 'range', min: -5, max: 30, value: src.tracking || 0 },
+      { key: 'lineHeight', label: 'Межстрочный интервал (× размера)', type: 'range', min: 0.8, max: 3, step: 0.05, value: src.lineHeight || 1.25 },
+      { key: 'align', label: 'Выравнивание (точка клика = якорь)', type: 'select', value: src.align || 'left',
+        options: [['left', 'По левому краю'], ['center', 'По центру'], ['right', 'По правому краю']] },
     ],
     onOK: (v) => {
       if (!v.text.trim()){ setStatus('Текст пуст'); return; }
       App.textStyle.size = v.size; App.textStyle.family = v.family;
       App.textStyle.bold = v.bold; App.textStyle.italic = v.italic;
+      App.textStyle.underline = v.underline; App.textStyle.tracking = v.tracking;
+      App.textStyle.lineHeight = v.lineHeight; App.textStyle.align = v.align;
       if (isEdit){
-        Object.assign(meta, { text: v.text, size: v.size, family: v.family, bold: v.bold, italic: v.italic });
-        const l = App.doc.layers.find(x => x.meta === meta);
-        if (l) renderTextLayer(l);
+        Object.assign(meta, {
+          text: v.text, size: v.size, family: v.family, bold: v.bold, italic: v.italic,
+          underline: v.underline, tracking: v.tracking, lineHeight: v.lineHeight, align: v.align,
+        });
+        /* ищем слой с этим meta во всём дереве */
+        let found = null;
+        (function walk(list){
+          for (const x of list){
+            if (x.kind === 'group') walk(x.children || []);
+            else if (x.meta === meta) found = x;
+          }
+        })(App.doc.layers);
+        if (found) renderTextLayer(found);
         pushHistory('Изменение текста');
         if (typeof refreshLayers === 'function') refreshLayers();
         requestRender();
@@ -706,12 +743,16 @@ function openTextDialog(pos, meta){
       l.canvas = mkCanvas(d.width, d.height);
       l.meta = {
         kind: 'text', text: v.text, size: v.size, family: v.family,
-        bold: v.bold, italic: v.italic, x: Math.round(pos.x), y: Math.round(pos.y),
+        bold: v.bold, italic: v.italic, underline: v.underline,
+        tracking: v.tracking, lineHeight: v.lineHeight, align: v.align,
+        x: Math.round(pos.x), y: Math.round(pos.y),
         color: App.fg,
       };
       renderTextLayer(l);
-      d.layers.splice(d.active + 1, 0, l);
-      d.active = d.active + 1;
+      const ent = activeEntry();
+      const idx = ent.parent.indexOf(ent.layer);
+      ent.parent.splice(idx + 1, 0, l);
+      setActiveLayer(l);
       pushHistory('Текст');
       if (typeof refreshLayers === 'function') refreshLayers();
       requestRender();

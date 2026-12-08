@@ -311,15 +311,144 @@ function maskBounds(){
 }
 
 function moveLayerEdge(toTop){
-  const d = App.doc;
-  const target = toTop ? d.layers.length - 1 : 0;
-  if (d.active === target) return;
-  const [l] = d.layers.splice(d.active, 1);
-  d.layers.splice(target, 0, l);
-  d.active = target;
+  const ent = activeEntry();
+  const list = ent.parent;
+  const idx = list.indexOf(ent.layer);
+  const target = toTop ? list.length - 1 : 0;
+  if (idx === target) return;
+  const [l] = list.splice(idx, 1);
+  list.splice(target, 0, l);
   pushHistory('Порядок слоёв');
   refreshLayers();
   requestRender();
+}
+
+/* ── PSD v5.0: бинарный экспорт (сплющенное изображение, PackBits RLE) ── */
+function packBits(src){
+  const out = [];
+  const n = src.length;
+  let i = 0;
+  while (i < n){
+    let run = 1;
+    while (run < 128 && i + run < n && src[i + run] === src[i]) run++;
+    if (run >= 2){
+      out.push(257 - run, src[i]);
+      i += run;
+      continue;
+    }
+    const start = i;
+    let len = 0;
+    while (i < n && len < 128){
+      let r = 1;
+      while (r < 128 && i + r < n && src[i + r] === src[i]) r++;
+      if (r >= 2) break;
+      i++; len++;
+    }
+    out.push(len - 1);
+    for (let k = start; k < start + len; k++) out.push(src[k]);
+  }
+  return new Uint8Array(out);
+}
+
+function exportPSD(){
+  const d = App.doc;
+  if (!d){ setStatus('Нет документа'); return; }
+  setStatus('Готовлю PSD…');
+  const flat = getFlattened();
+  const img = flat.getContext('2d').getImageData(0, 0, d.width, d.height).data;
+  const w = d.width, h = d.height;
+  const planes = [
+    new Uint8Array(w * h), new Uint8Array(w * h),
+    new Uint8Array(w * h), new Uint8Array(w * h),
+  ];
+  for (let i = 0, p = 0; i < img.length; i += 4, p++){
+    planes[0][p] = img[i];
+    planes[1][p] = img[i + 1];
+    planes[2][p] = img[i + 2];
+    planes[3][p] = img[i + 3];
+  }
+  const bytes = [];
+  const u16 = (v) => { bytes.push((v >> 8) & 255, v & 255); };
+  const u32 = (v) => { bytes.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); };
+  bytes.push(0x38, 0x42, 0x50, 0x53);      // '8BPS'
+  u16(1);                                   // версия
+  for (let i = 0; i < 6; i++) bytes.push(0);
+  u16(4);                                   // каналы (R, G, B, A)
+  u32(h); u32(w);
+  u16(8);                                   // глубина
+  u16(3);                                   // режим: RGB
+  u32(0);                                   // секция цветового режима
+  u32(0);                                   // ресурсы изображения
+  u32(0);                                   // слои и маски (экспорт сплющенный)
+  u16(1);                                   // сжатие: RLE
+  /* формат PSD/Pillow: одна общая таблица счётчиков всех строк всех
+     плоскостей, затем сжатые данные всех плоскостей (порядок R,G,B,A) */
+  const packed = planes.map(plane => {
+    const rows = [];
+    for (let y = 0; y < h; y++){
+      rows.push(packBits(plane.subarray(y * w, (y + 1) * w)));
+    }
+    return rows;
+  });
+  for (const rows of packed){
+    for (const rle of rows) u16(rle.length);
+  }
+  for (const rows of packed){
+    for (const rle of rows){
+      for (let k = 0; k < rle.length; k++) bytes.push(rle[k]);
+    }
+  }
+  const blob = new Blob([new Uint8Array(bytes)], { type: 'image/vnd.adobe.photoshop' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'photo.psd';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  setStatus('Сохранено: photo.psd (' + w + '×' + h + ', RLE, сплющенное)');
+}
+
+/* ── узоры v5.0 ── */
+function definePattern(){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  if (!App.selection){ setStatus('Выделите область будущего узора (M / L / W)'); return; }
+  const b = maskBounds();
+  if (!b){ setStatus('Пустое выделение'); return; }
+  const flat = getFlattened();
+  const c = mkCanvas(b.w, b.h);
+  c.getContext('2d').drawImage(flat, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+  App.pattern = c;
+  setStatus('Узор определён: ' + b.w + '×' + b.h + '. Правка → Заполнить узором');
+}
+
+function fillWithPattern(){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  if (!App.pattern){ setStatus('Сначала определите узор: Правка → Определить узор'); return; }
+  const l = activeLayer();
+  if (l.kind === 'group'){ setStatus('Выберите слой внутри группы'); return; }
+  const d = App.doc;
+  const t = mkCanvas(d.width, d.height);
+  const tc = t.getContext('2d');
+  tc.fillStyle = tc.createPattern(App.pattern, 'repeat');
+  tc.fillRect(0, 0, d.width, d.height);
+  maskTemp(t);
+  l.canvas.getContext('2d').drawImage(t, 0, 0);
+  pushHistory('Заполнение узором');
+  if (typeof refreshThumbs === 'function') refreshThumbs();
+  requestRender();
+  setStatus('Слой заполнен узором ' + App.pattern.width + '×' + App.pattern.height);
+}
+
+/* ── экранные режимы v5.0 (клавиша F, как в Photoshop) ── */
+function cycleScreenMode(){
+  App.screenMode = ((App.screenMode || 0) + 1) % 3;
+  document.body.classList.toggle('screen-1', App.screenMode === 1);
+  document.body.classList.toggle('screen-2', App.screenMode === 2);
+  if (typeof zoomFit === 'function') zoomFit();
+  setStatus([
+    'Обычный режим (F — дальше)',
+    'Панели скрыты (F — дальше)',
+    'Только холст (F — обратно к обычному)',
+  ][App.screenMode]);
 }
 
 /* ── реестр действий меню ── */
@@ -346,6 +475,7 @@ function registerActions(){
     'place': () => document.getElementById('filePlace').click(),
     'export-png': () => exportAs('image/png'),
     'export-jpg': () => exportAs('image/jpeg'),
+    'export-psd': () => exportPSD(),
 
     /* правка */
     'undo': () => undo(),
@@ -353,6 +483,8 @@ function registerActions(){
     'fill-fg': () => { if (App.doc){ fillSelection(App.fg, 'Заполнение основным'); } },
     'fill-bg': () => { if (App.doc){ fillSelection(App.bg, 'Заполнение фоновым'); } },
     'clear-selection': () => { if (App.doc) clearSelectionContent(); },
+    'pattern-define': () => definePattern(),
+    'pattern-fill': () => fillWithPattern(),
     'select-all': () => { if (App.doc) selectAll(); },
     'deselect': () => deselect(),
     'invert-selection': () => { if (App.doc) invertSelection(); },
@@ -422,7 +554,16 @@ function registerActions(){
       addLayerMask(true);
     },
     'layer-mask-delete': () => deleteLayerMask(),
-    'layer-center': () => { if (App.doc) centerLayerContent(); },
+    'layer-center': () => { if (App.doc) alignLayerContent('center'); },
+    'layer-align-left': () => { if (App.doc) alignLayerContent('left'); },
+    'layer-align-hcenter': () => { if (App.doc) alignLayerContent('hcenter'); },
+    'layer-align-right': () => { if (App.doc) alignLayerContent('right'); },
+    'layer-align-top': () => { if (App.doc) alignLayerContent('top'); },
+    'layer-align-vcenter': () => { if (App.doc) alignLayerContent('vcenter'); },
+    'layer-align-bottom': () => { if (App.doc) alignLayerContent('bottom'); },
+    'layer-group-new': () => { if (App.doc) addNewGroup(); },
+    'layer-group-from': () => { if (App.doc) groupFromActive(); },
+    'layer-ungroup': () => { if (App.doc) ungroupActive(); },
     'smart-convert': () => { if (App.doc) convertToSmartObject(); },
     'smart-edit': () => openSmartDialog(activeLayer()),
 
@@ -438,6 +579,7 @@ function registerActions(){
       requestOverlay();
       setStatus('Линейки ' + (App.rulers ? 'включены: тяните от края холста, чтобы создать направляющую' : 'выключены'));
     },
+    'screen-mode': () => cycleScreenMode(),
     'clear-guides': () => {
       App.guides = [];
       requestOverlay();
@@ -473,12 +615,13 @@ function registerActions(){
 
 /* ── горячие клавиши ──
    Как в Photoshop: W — волшебная палочка, O — осветлитель/затемнитель,
-   M — переключение прямоугольного/овального выделения. */
+   M — переключение прямоугольного/овального выделения, F — экранные режимы,
+   Ctrl+G — группа из слоя. */
 const TOOL_KEYS = {
   KeyV: 'move', KeyM: 'marquee-rect', KeyO: 'dodgeburn', KeyL: 'lasso',
   KeyB: 'brush', KeyN: 'pencil', KeyE: 'eraser', KeyG: 'fill', KeyR: 'gradient',
   KeyT: 'text', KeyU: 'shape', KeyC: 'crop', KeyI: 'eyedropper', KeyS: 'stamp',
-  KeyW: 'wand', KeyF: 'smudge', KeyK: 'blurbrush', KeyQ: 'lasso-poly',
+  KeyW: 'wand', KeyK: 'blurbrush', KeyQ: 'lasso-poly',
   KeyP: 'pen', KeyA: 'redeye', KeyH: 'hand', KeyZ: 'zoom',
 };
 
@@ -504,6 +647,7 @@ function initKeyboard(){
     if (ctrl && code === 'KeyD'){ e.preventDefault(); dispatchAction('deselect'); return; }
     if (ctrl && code === 'KeyI'){ e.preventDefault(); dispatchAction('adj-invert'); return; }
     if (ctrl && code === 'KeyT'){ e.preventDefault(); dispatchAction('transform-start'); return; }
+    if (ctrl && code === 'KeyG'){ e.preventDefault(); dispatchAction('layer-group-from'); return; }
     if (ctrl && (code === 'Equal' || code === 'NumpadAdd')){ e.preventDefault(); dispatchAction('zoom-in'); return; }
     if (ctrl && code === 'Minus'){ e.preventDefault(); dispatchAction('zoom-out'); return; }
     if (ctrl && code === 'Digit0'){ e.preventDefault(); dispatchAction('zoom-fit'); return; }
@@ -538,6 +682,12 @@ function initKeyboard(){
     /* M — как в Photoshop: переключение прямоугольного и овального выделения */
     if (code === 'KeyM' && !ctrl){
       setTool(App.tool === 'marquee-rect' ? 'marquee-ellipse' : 'marquee-rect');
+      return;
+    }
+
+    /* F — экранные режимы: обычный → панели скрыты → только холст */
+    if (code === 'KeyF' && !ctrl){
+      cycleScreenMode();
       return;
     }
 

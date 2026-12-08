@@ -22,6 +22,7 @@
       <div class="menu-sep"></div>
       <button data-action="export-png">Сохранить как PNG</button>
       <button data-action="export-jpg">Сохранить как JPG</button>
+      <button data-action="export-psd">Сохранить как PSD (Adobe Photoshop)</button>
       <button data-action="project-save">Сохранить проект (слои, маски, коррекции)…</button>
     </div>
   </div>
@@ -35,6 +36,8 @@
       <div class="menu-sep"></div>
       <button data-action="fill-fg">Заполнить основным цветом</button>
       <button data-action="fill-bg">Заполнить фоновым цветом</button>
+      <button data-action="pattern-fill">Заполнить узором</button>
+      <button data-action="pattern-define">Определить узор (из выделения)</button>
       <button data-action="clear-selection">Очистить (Delete)</button>
       <div class="menu-sep"></div>
       <button data-action="select-all">Выделить всё<span class="sc">Ctrl+A</span></button>
@@ -63,6 +66,9 @@
     <button class="menu-name">Слой</button>
     <div class="dropdown">
       <button data-action="layer-new">Новый слой<span class="sc">Ctrl+Shift+N</span></button>
+      <button data-action="layer-group-new">Новая группа</button>
+      <button data-action="layer-group-from">Группа из слоя<span class="sc">Ctrl+G</span></button>
+      <button data-action="layer-ungroup">Разгруппировать</button>
       <button data-action="layer-duplicate">Дублировать слой<span class="sc">Ctrl+J</span></button>
       <button data-action="layer-delete">Удалить слой</button>
       <button data-action="layer-style">Стиль слоя (тень, обводка)…</button>
@@ -71,6 +77,13 @@
       <button data-action="smart-convert">Преобразовать в смарт-объект</button>
       <button data-action="smart-edit">Смарт-объект: фильтры и оригинал…</button>
       <button data-action="layer-center">Центрировать слой на холсте</button>
+      <div class="menu-header">Выравнивание содержимого слоя</div>
+      <button data-action="layer-align-left">По левому краю холста</button>
+      <button data-action="layer-align-hcenter">По центру (горизонт)</button>
+      <button data-action="layer-align-right">По правому краю холста</button>
+      <button data-action="layer-align-top">По верхнему краю холста</button>
+      <button data-action="layer-align-vcenter">По центру (вертик.)</button>
+      <button data-action="layer-align-bottom">По нижнему краю холста</button>
       <div class="menu-sep"></div>
       <button data-action="layer-mask-add">Маска слоя: показать всё</button>
       <button data-action="layer-mask-from-sel">Маска слоя: из выделения</button>
@@ -128,6 +141,7 @@
       <div class="menu-sep"></div>
       <button data-action="toggle-rulers">Линейки и направляющие</button>
       <button data-action="clear-guides">Убрать все направляющие</button>
+      <button data-action="screen-mode">Экранные режимы<span class="sc">F</span></button>
     </div>
   </div>
 </div>
@@ -154,7 +168,7 @@
     <button data-tool="eyedropper" title="Пипетка (I)">I</button>
     <button data-tool="stamp" title="Штамп-клон (S), Alt+клик — задать источник">S</button>
     <button data-tool="dodgeburn" title="Осветлитель/Затемнитель (O)">O</button>
-    <button data-tool="smudge" title="Палец (F)">F</button>
+    <button data-tool="smudge" title="Палец (тянет изображение)">≈</button>
     <button data-tool="blurbrush" title="Размытие/Резкость кистью (K)">K</button>
     <button data-tool="lasso-poly" title="Многоугольное лассо (Q), Enter — замкнуть">Q</button>
     <button data-tool="pen" title="Перо: контуры и кривые Безье (P), Enter — замкнуть">P</button>
@@ -195,6 +209,7 @@
       <div class="panel-title">Слои
         <span class="panel-btns">
           <button id="btnLayerNew" title="Новый слой">＋</button>
+          <button id="btnLayerGroup" title="Группа из слоя (Ctrl+G)">📁</button>
           <button id="btnLayerDup" title="Дублировать">⧉</button>
           <button id="btnLayerMask" title="Добавить маску слоя">▣</button>
           <button id="btnLayerDel" title="Удалить">🗑</button>

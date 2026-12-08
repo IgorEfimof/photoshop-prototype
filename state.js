@@ -17,8 +17,11 @@ const App = {
   fillTolerance: 30,
   wandTolerance: 30,                         // волшебная палочка
   paths: [],                                 // сохранённые контуры пера
+  pattern: null,                             // узор (canvas) для заполнения
+  screenMode: 0,                             // экранный режим (F)
   gradient: { type: 'linear', mode: 'fg-bg' },
-  textStyle: { size: 48, family: 'Arial', bold: false, italic: false },
+  textStyle: { size: 48, family: 'Arial', bold: false, italic: false,
+               tracking: 0, lineHeight: 1.25, align: 'left', underline: false },
   shape: { kind: 'rect', stroke: 0 },
   zoom: 1,
   dodge: { mode: 'dodge', exposure: 30 },   // осветлитель/затемнитель
@@ -77,9 +80,11 @@ function newLayer(name){
     visible: true, opacity: 100, blend: 'normal', x: 0, y: 0,
     style: defaultLayerStyle(),   // стили слоя
     meta: null,                   // метаданные (например, редактируемый текст)
-    kind: 'pixel',                // 'pixel' | 'adjustment' | 'smart'
+    kind: 'pixel',                // 'pixel' | 'adjustment' | 'smart' | 'group'
     adj: null,                    // {type, params} для корректирующего слоя
     smart: null,                  // {orig: canvas, steps: []} для смарт-объекта
+    children: null,               // слои внутри группы
+    collapsed: false,             // группа свёрнута
     mask: null,                   // маска слоя (альфа-канал)
     maskOn: false,                // маска включена
     editMask: false,              // рисуем по маске, а не по содержимому
@@ -88,8 +93,60 @@ function newLayer(name){
   return l;
 }
 
+/* ── плоский список слоёв (сверху вниз, с глубиной вложенности) ── */
+function getFlatLayers(){
+  const out = [];
+  (function walk(list, depth){
+    for (let i = list.length - 1; i >= 0; i--){
+      const l = list[i];
+      out.push({ layer: l, depth, parent: list });
+      if (l.kind === 'group' && l.children && l.children.length && !l.collapsed){
+        walk(l.children, depth + 1);
+      }
+    }
+  })(App.doc.layers, 0);
+  return out;
+}
+
+function activeEntry(){
+  if (!App.doc) return null;
+  const flat = getFlatLayers();
+  App.doc.active = clamp(App.doc.active, 0, flat.length - 1);
+  return flat[App.doc.active];
+}
+
 function activeLayer(){
-  return App.doc ? App.doc.layers[App.doc.active] : null;
+  if (!App.doc) return null;
+  const flat = getFlatLayers();
+  App.doc.active = clamp(App.doc.active, 0, flat.length - 1);
+  return flat[App.doc.active].layer;
+}
+
+/* поиск слоя по id во всём дереве (для трансформации и штриха) */
+function findLayerById(list, id){
+  for (const l of list){
+    if (l.id === id) return l;
+    if (l.kind === 'group' && l.children && l.children.length){
+      const f = findLayerById(l.children, id);
+      if (f) return f;
+    }
+  }
+  return null;
+}
+
+/* сделать слой активным по ссылке на объект */
+function setActiveLayer(obj){
+  const flat = getFlatLayers();
+  const fi = flat.findIndex(e => e.layer === obj);
+  if (fi >= 0) App.doc.active = fi;
+}
+
+function newGroup(name){
+  const l = newLayer(name || 'Группа ' + LAYER_ID);
+  l.kind = 'group';
+  l.canvas = null;
+  l.children = [];
+  return l;
 }
 
 function createDocument(w, h, whiteBg, title){
@@ -202,25 +259,32 @@ function clearSelectionContent(){
 }
 
 /* ── история (снимки после каждой операции) ── */
+function snapshotLayer(l){
+  const s = {
+    id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
+    blend: l.blend, x: l.x || 0, y: l.y || 0,
+    style: JSON.parse(JSON.stringify(l.style)),
+    meta: l.meta ? JSON.parse(JSON.stringify(l.meta)) : null,
+    kind: l.kind || 'pixel',
+    adj: l.adj ? JSON.parse(JSON.stringify(l.adj)) : null,
+    smart: l.smart ? {
+      steps: JSON.parse(JSON.stringify(l.smart.steps)),
+      orig: l.smart.orig.toDataURL('image/png'),
+    } : null,
+    collapsed: !!l.collapsed,
+    maskOn: !!l.maskOn,
+    maskData: l.mask ? l.mask.toDataURL('image/png') : null,
+    data: l.canvas ? l.canvas.toDataURL('image/png') : null,
+  };
+  if (l.kind === 'group') s.children = (l.children || []).map(snapshotLayer);
+  return s;
+}
+
 function snapshotState(){
   const d = App.doc;
   return {
     w: d.width, h: d.height, active: d.active,
-    layers: d.layers.map(l => ({
-      id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
-      blend: l.blend, x: l.x, y: l.y,
-      style: JSON.parse(JSON.stringify(l.style)),
-      meta: l.meta ? JSON.parse(JSON.stringify(l.meta)) : null,
-      kind: l.kind || 'pixel',
-      adj: l.adj ? JSON.parse(JSON.stringify(l.adj)) : null,
-      smart: l.smart ? {
-        steps: JSON.parse(JSON.stringify(l.smart.steps)),
-        orig: l.smart.orig.toDataURL('image/png'),
-      } : null,
-      maskOn: !!l.maskOn,
-      maskData: l.mask ? l.mask.toDataURL('image/png') : null,
-      data: l.canvas.toDataURL('image/png'),
-    })),
+    layers: d.layers.map(snapshotLayer),
   };
 }
 
@@ -234,36 +298,45 @@ function pushHistory(name){
   if (typeof updateHistogramSoon === 'function') updateHistogramSoon();
 }
 
+async function restoreLayer(s, w, h){
+  const l = newLayer(s.name);
+  l.id = s.id;
+  l.visible = s.visible; l.opacity = s.opacity;
+  l.blend = s.blend; l.x = s.x || 0; l.y = s.y || 0;
+  l.style = s.style ? JSON.parse(JSON.stringify(s.style)) : defaultLayerStyle();
+  l.meta = s.meta ? JSON.parse(JSON.stringify(s.meta)) : null;
+  l.kind = s.kind || 'pixel';
+  l.adj = s.adj ? JSON.parse(JSON.stringify(s.adj)) : null;
+  l.collapsed = !!s.collapsed;
+  if (l.kind === 'group'){
+    l.canvas = null;
+    l.children = [];
+    for (const cs of (s.children || [])) l.children.push(await restoreLayer(cs, w, h));
+    return l;
+  }
+  const img = await loadImg(s.data);
+  l.canvas = mkCanvas(w, h);
+  l.canvas.getContext('2d').drawImage(img, 0, 0);
+  if (s.smart){
+    const oimg = await loadImg(s.smart.orig);
+    const orig = mkCanvas(w, h);
+    orig.getContext('2d').drawImage(oimg, 0, 0);
+    l.kind = 'smart';
+    l.smart = { orig, steps: s.smart.steps ? JSON.parse(JSON.stringify(s.smart.steps)) : [] };
+    rebuildSmart(l);
+  }
+  if (s.maskData){
+    const mimg = await loadImg(s.maskData);
+    l.mask = mkCanvas(w, h);
+    l.mask.getContext('2d').drawImage(mimg, 0, 0);
+    l.maskOn = s.maskOn !== false;
+  }
+  return l;
+}
+
 async function restoreState(st){
   const layers = [];
-  for (const s of st.layers){
-    const img = await loadImg(s.data);
-    const l = newLayer(s.name);
-    l.id = s.id;
-    l.visible = s.visible; l.opacity = s.opacity;
-    l.blend = s.blend; l.x = s.x; l.y = s.y;
-    l.style = s.style ? JSON.parse(JSON.stringify(s.style)) : defaultLayerStyle();
-    l.meta = s.meta ? JSON.parse(JSON.stringify(s.meta)) : null;
-    l.kind = s.kind || 'pixel';
-    l.adj = s.adj ? JSON.parse(JSON.stringify(s.adj)) : null;
-    l.canvas = mkCanvas(st.w, st.h);
-    l.canvas.getContext('2d').drawImage(img, 0, 0);
-    if (s.smart){
-      const oimg = await loadImg(s.smart.orig);
-      const orig = mkCanvas(st.w, st.h);
-      orig.getContext('2d').drawImage(oimg, 0, 0);
-      l.kind = 'smart';
-      l.smart = { orig, steps: s.smart.steps ? JSON.parse(JSON.stringify(s.smart.steps)) : [] };
-      rebuildSmart(l);
-    }
-    if (s.maskData){
-      const mimg = await loadImg(s.maskData);
-      l.mask = mkCanvas(st.w, st.h);
-      l.mask.getContext('2d').drawImage(mimg, 0, 0);
-      l.maskOn = s.maskOn !== false;
-    }
-    layers.push(l);
-  }
+  for (const s of st.layers) layers.push(await restoreLayer(s, st.w, st.h));
   App.doc = { width: st.w, height: st.h, layers, active: st.active };
   App.selection = null;
   App.strokeShape = null;
@@ -366,23 +439,36 @@ function transformPoint(m, x, y){
   return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
 }
 
-/* ── композиция слоёв на экран ── */
-function composite(){
+/* ── рендер списка слоёв в контекст (группы — рекурсивно) ──
+   Общий для экрана (composite), сведения (getFlattened) и групп. */
+function renderLayersTo(ctx, list){
   const d = App.doc;
-  if (!d || !App.view) return;
-  const v = App.view.getContext('2d');
-  v.clearRect(0, 0, App.view.width, App.view.height);
   const act = activeLayer();
-  for (const l of d.layers){
+  for (const l of list){
     if (!l.visible) continue;
 
-    /* корректирующий слой: правит всё, что нарисовано под ним */
+    /* группа: дети собираются в отдельный холст, затем
+       накладываются с непрозрачностью и режимом наложения группы */
+    if (l.kind === 'group'){
+      if (!l.children || !l.children.length) continue;
+      const tmp = mkCanvas(d.width, d.height);
+      const tc = tmp.getContext('2d');
+      renderLayersTo(tc, l.children);
+      ctx.save();
+      ctx.globalAlpha = l.opacity / 100;
+      ctx.globalCompositeOperation = blendCanvas(l.blend);
+      ctx.drawImage(tmp, 0, 0);
+      ctx.restore();
+      continue;
+    }
+
+    /* корректирующий слой: правит всё, что уже нарисовано (в своей группе) */
     if (l.kind === 'adjustment'){
       if (l.adj && typeof applyAdjustmentToCanvas === 'function'){
         if (l.mask && l.maskOn && typeof applyAdjustmentToCanvasMasked === 'function'){
-          applyAdjustmentToCanvasMasked(App.view, l.adj, l.opacity / 100, l.mask);
+          applyAdjustmentToCanvasMasked(ctx.canvas, l.adj, l.opacity / 100, l.mask);
         } else {
-          applyAdjustmentToCanvas(App.view, l.adj, l.opacity / 100);
+          applyAdjustmentToCanvas(ctx.canvas, l.adj, l.opacity / 100);
         }
       }
       continue;
@@ -415,89 +501,70 @@ function composite(){
 
     if (l._styleDirty && !isT) buildStyleCache(l, content, cx, cy);
 
-    v.save();
-    v.globalAlpha = l.opacity / 100;
+    ctx.save();
+    ctx.globalAlpha = l.opacity / 100;
     if (isT){
       const m = transformMatrix(App.transform);
-      v.transform(m.a, m.b, m.c, m.d, m.e, m.f);
-      v.drawImage(l.canvas, 0, 0);
-      v.restore();
+      ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+      ctx.drawImage(l.canvas, 0, 0);
+      ctx.restore();
       continue;
     }
-    v.globalCompositeOperation = blendCanvas(l.blend);
+    ctx.globalCompositeOperation = blendCanvas(l.blend);
     /* стили слоя: тень и обводка под содержимым */
     const st = l.style;
     if (st.shadow.on && l._shadowCanvas){
-      v.save();
-      v.globalAlpha = st.shadow.opacity / 100;
-      v.globalCompositeOperation = 'source-over';
-      v.drawImage(l._shadowCanvas, 0, 0);
-      v.restore();
-      v.save();
-      v.globalAlpha = l.opacity / 100;
-      v.globalCompositeOperation = blendCanvas(l.blend);
+      ctx.save();
+      ctx.globalAlpha = st.shadow.opacity / 100;
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(l._shadowCanvas, 0, 0);
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha = l.opacity / 100;
+      ctx.globalCompositeOperation = blendCanvas(l.blend);
     }
     if (st.stroke.on && l._strokeCanvas){
-      v.save();
-      v.globalCompositeOperation = 'source-over';
-      v.drawImage(l._strokeCanvas, 0, 0);
-      v.restore();
-      v.save();
-      v.globalAlpha = l.opacity / 100;
-      v.globalCompositeOperation = blendCanvas(l.blend);
+      ctx.save();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.drawImage(l._strokeCanvas, 0, 0);
+      ctx.restore();
+      ctx.save();
+      ctx.globalAlpha = l.opacity / 100;
+      ctx.globalCompositeOperation = blendCanvas(l.blend);
     }
-    v.drawImage(content, cx, cy);
-    v.restore();
+    ctx.drawImage(content, cx, cy);
+    ctx.restore();
 
     /* предпросмотр штриха по содержимому (не по маске) */
     if (act && l.id === App.strokeLayerId && !(useMask && l.editMask) &&
         (App.strokeColored || App.strokeShape)){
-      v.save();
-      v.globalAlpha = App.strokeOpacity;
+      ctx.save();
+      ctx.globalAlpha = App.strokeOpacity;
       if (App.strokeMode === 'erase'){
-        v.globalCompositeOperation = 'destination-out';
-        v.drawImage(App.strokeShape, l.x, l.y);
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.drawImage(App.strokeShape, l.x, l.y);
       } else if (App.strokeColored){
-        v.drawImage(App.strokeColored, l.x, l.y);
+        ctx.drawImage(App.strokeColored, l.x, l.y);
       }
-      v.restore();
+      ctx.restore();
     }
   }
+}
+
+/* ── композиция слоёв на экран ── */
+function composite(){
+  const d = App.doc;
+  if (!d || !App.view) return;
+  const v = App.view.getContext('2d');
+  v.clearRect(0, 0, App.view.width, App.view.height);
+  renderLayersTo(v, d.layers);
 }
 
 /* плоское изображение документа (для экспорта, пипетки, гистограммы) */
 function getFlattened(){
   const d = App.doc;
   const c = mkCanvas(d.width, d.height);
-  const x = c.getContext('2d');
-  for (const l of d.layers){
-    if (!l.visible) continue;
-    if (l.kind === 'adjustment'){
-      if (l.adj && typeof applyAdjustmentToCanvas === 'function'){
-        if (l.mask && l.maskOn && typeof applyAdjustmentToCanvasMasked === 'function'){
-          applyAdjustmentToCanvasMasked(c, l.adj, l.opacity / 100, l.mask);
-        } else {
-          applyAdjustmentToCanvas(c, l.adj, l.opacity / 100);
-        }
-      }
-      continue;
-    }
-    let content = l.canvas, cx = l.x, cy = l.y;
-    if (l.mask && l.maskOn){
-      const tmp = mkCanvas(d.width, d.height);
-      const tc = tmp.getContext('2d');
-      tc.drawImage(l.canvas, l.x, l.y);
-      tc.globalCompositeOperation = 'destination-in';
-      tc.drawImage(l.mask, 0, 0);
-      tc.globalCompositeOperation = 'source-over';
-      content = tmp; cx = 0; cy = 0;
-    }
-    x.save();
-    x.globalAlpha = l.opacity / 100;
-    x.globalCompositeOperation = blendCanvas(l.blend);
-    x.drawImage(content, cx, cy);
-    x.restore();
-  }
+  renderLayersTo(c.getContext('2d'), d.layers);
   return c;
 }
 
@@ -539,19 +606,29 @@ function addAdjustmentLayer(type, params){
   const l = newLayer(def ? def.name + ' (коррекция)' : 'Коррекция');
   l.kind = 'adjustment';
   l.adj = { type, params: JSON.parse(JSON.stringify(params || {})) };
-  d.layers.splice(d.active + 1, 0, l);
-  d.active = d.active + 1;
+  const ent = activeEntry();
+  const idx = ent.parent.indexOf(ent.layer);
+  ent.parent.splice(idx + 1, 0, l);
+  setActiveLayer(l);
   pushHistory('Корректирующий слой');
   if (typeof refreshLayers === 'function') refreshLayers();
   requestRender();
   return l;
 }
 
+/* обход всех нек-групповых слоёв дерева (для операций над холстом) */
+function eachPixelLayer(list, fn){
+  for (const l of list){
+    if (l.kind === 'group'){ eachPixelLayer(l.children || [], fn); continue; }
+    fn(l);
+  }
+}
+
 /* ── операции над документом ── */
 function resizeImage(w, h){
   const d = App.doc;
   w = Math.round(clamp(w, 1, MAX_DIM)); h = Math.round(clamp(h, 1, MAX_DIM));
-  for (const l of d.layers){
+  eachPixelLayer(d.layers, (l) => {
     const c = mkCanvas(w, h);
     c.getContext('2d').drawImage(l.canvas, 0, 0, w, h);
     l.canvas = c;
@@ -560,7 +637,7 @@ function resizeImage(w, h){
       m.getContext('2d').drawImage(l.mask, 0, 0, w, h);
       l.mask = m;
     }
-  }
+  });
   d.width = w; d.height = h;
   App.selection = null;
   syncDocSize();
@@ -573,7 +650,7 @@ function resizeCanvas(w, h){
   const d = App.doc;
   w = Math.round(clamp(w, 1, MAX_DIM)); h = Math.round(clamp(h, 1, MAX_DIM));
   const dx = Math.round((w - d.width) / 2), dy = Math.round((h - d.height) / 2);
-  for (const l of d.layers){
+  eachPixelLayer(d.layers, (l) => {
     const c = mkCanvas(w, h);
     c.getContext('2d').drawImage(l.canvas, dx, dy);
     l.canvas = c;
@@ -583,7 +660,7 @@ function resizeCanvas(w, h){
       m.getContext('2d').drawImage(l.mask, dx, dy);
       l.mask = m;
     }
-  }
+  });
   d.width = w; d.height = h;
   App.selection = null;
   syncDocSize();
@@ -596,7 +673,7 @@ function cropDoc(x, y, w, h){
   const d = App.doc;
   x = Math.round(x); y = Math.round(y);
   w = Math.round(clamp(w, 1, MAX_DIM)); h = Math.round(clamp(h, 1, MAX_DIM));
-  for (const l of d.layers){
+  eachPixelLayer(d.layers, (l) => {
     const c = mkCanvas(w, h);
     c.getContext('2d').drawImage(l.canvas, l.x - x, l.y - y);
     l.canvas = c;
@@ -606,7 +683,7 @@ function cropDoc(x, y, w, h){
       m.getContext('2d').drawImage(l.mask, -x, -y);
       l.mask = m;
     }
-  }
+  });
   d.width = w; d.height = h;
   App.selection = null;
   syncDocSize();
@@ -627,11 +704,11 @@ function rotateDoc(dir){ // 1 — по часовой, -1 — против, 2 �
     cx.drawImage(src, -w0 / 2, -h0 / 2);
     return c;
   };
-  for (const l of d.layers){
+  eachPixelLayer(d.layers, (l) => {
     l.canvas = rotFn(l.canvas, d.width, d.height);
     l.x = 0; l.y = 0;
     if (l.mask) l.mask = rotFn(l.mask, d.width, d.height);
-  }
+  });
   d.width = nw; d.height = nh;
   App.selection = null;
   syncDocSize();
@@ -650,11 +727,11 @@ function flipDoc(axis){
     cx.drawImage(src, 0, 0);
     return c;
   };
-  for (const l of d.layers){
+  eachPixelLayer(d.layers, (l) => {
     l.canvas = flipFn(l.canvas, d.width, d.height);
     l.x = 0; l.y = 0;
     if (l.mask) l.mask = flipFn(l.mask, d.width, d.height);
-  }
+  });
   App.selection = null;
   updateSelStatus();
   pushHistory('Отражение холста');
@@ -663,10 +740,11 @@ function flipDoc(axis){
 
 /* ── операции над слоями ── */
 function addLayer(name){
-  const d = App.doc;
+  const ent = activeEntry();
   const l = newLayer(name);
-  d.layers.splice(d.active + 1, 0, l);
-  d.active = d.active + 1;
+  const idx = ent.parent.indexOf(ent.layer);
+  ent.parent.splice(idx + 1, 0, l);
+  setActiveLayer(l);
   pushHistory('Новый слой');
   if (typeof refreshLayers === 'function') refreshLayers();
   requestRender();
@@ -674,38 +752,57 @@ function addLayer(name){
 }
 
 function duplicateLayer(){
-  const d = App.doc, src = activeLayer();
-  const l = newLayer(src.name + ' (копия)');
-  l.canvas = mkCanvas(d.width, d.height);
-  l.canvas.getContext('2d').drawImage(src.canvas, 0, 0);
-  l.opacity = src.opacity; l.blend = src.blend; l.visible = src.visible;
-  l.style = JSON.parse(JSON.stringify(src.style || defaultLayerStyle()));
-  l.meta = src.meta ? JSON.parse(JSON.stringify(src.meta)) : null;
-  l.kind = src.kind || 'pixel';
-  l.adj = src.adj ? JSON.parse(JSON.stringify(src.adj)) : null;
-  if (src.smart){
-    const orig = mkCanvas(d.width, d.height);
-    orig.getContext('2d').drawImage(src.smart.orig, 0, 0);
-    l.kind = 'smart';
-    l.smart = { orig, steps: JSON.parse(JSON.stringify(src.smart.steps)) };
-  }
-  if (src.mask){
-    l.mask = mkCanvas(d.width, d.height);
-    l.mask.getContext('2d').drawImage(src.mask, 0, 0);
-    l.maskOn = src.maskOn;
-  }
-  d.layers.splice(d.active + 1, 0, l);
-  d.active = d.active + 1;
+  const d = App.doc;
+  const src = activeLayer();
+  const copyOne = (s) => {
+    const l = newLayer(s.name + ' (копия)');
+    if (s.kind === 'group'){
+      l.kind = 'group';
+      l.canvas = null;
+      l.children = (s.children || []).map(copyOne);
+      l.collapsed = s.collapsed;
+      return l;
+    }
+    l.canvas = mkCanvas(d.width, d.height);
+    l.canvas.getContext('2d').drawImage(s.canvas, 0, 0);
+    l.opacity = s.opacity; l.blend = s.blend; l.visible = s.visible;
+    l.style = JSON.parse(JSON.stringify(s.style || defaultLayerStyle()));
+    l.meta = s.meta ? JSON.parse(JSON.stringify(s.meta)) : null;
+    l.kind = s.kind || 'pixel';
+    l.adj = s.adj ? JSON.parse(JSON.stringify(s.adj)) : null;
+    if (s.smart){
+      const orig = mkCanvas(d.width, d.height);
+      orig.getContext('2d').drawImage(s.smart.orig, 0, 0);
+      l.kind = 'smart';
+      l.smart = { orig, steps: JSON.parse(JSON.stringify(s.smart.steps)) };
+    }
+    if (s.mask){
+      l.mask = mkCanvas(d.width, d.height);
+      l.mask.getContext('2d').drawImage(s.mask, 0, 0);
+      l.maskOn = s.maskOn;
+    }
+    return l;
+  };
+  const l = copyOne(src);
+  const ent = activeEntry();
+  const idx = ent.parent.indexOf(ent.layer);
+  ent.parent.splice(idx + 1, 0, l);
+  setActiveLayer(l);
   pushHistory('Дубликат слоя');
   if (typeof refreshLayers === 'function') refreshLayers();
   requestRender();
 }
 
 function deleteLayer(){
-  const d = App.doc;
-  if (d.layers.length <= 1){ setStatus('Нельзя удалить последний слой'); return false; }
-  d.layers.splice(d.active, 1);
-  d.active = clamp(d.active, 0, d.layers.length - 1);
+  const ent = activeEntry();
+  const list = ent.parent;
+  if (App.doc.layers.length === 1 && list === App.doc.layers){
+    setStatus('Нельзя удалить последний слой');
+    return false;
+  }
+  const idx = list.indexOf(ent.layer);
+  list.splice(idx, 1);
+  App.doc.active = clamp(App.doc.active - 1, 0, getFlatLayers().length - 1);
   pushHistory('Удаление слоя');
   if (typeof refreshLayers === 'function') refreshLayers();
   requestRender();
@@ -713,21 +810,32 @@ function deleteLayer(){
 }
 
 function reorderLayer(delta){
-  const d = App.doc;
-  const to = d.active + delta;
-  if (to < 0 || to >= d.layers.length){ setStatus('Слой уже в крайнем положении'); return; }
-  const [l] = d.layers.splice(d.active, 1);
-  d.layers.splice(to, 0, l);
-  d.active = to;
+  const ent = activeEntry();
+  const list = ent.parent;
+  const idx = list.indexOf(ent.layer);
+  const to = idx + delta;
+  if (to < 0 || to >= list.length){
+    setStatus('Слой уже в крайнем положении (границы документа или группы)');
+    return;
+  }
+  const [l] = list.splice(idx, 1);
+  list.splice(to, 0, l);
   pushHistory('Порядок слоёв');
   if (typeof refreshLayers === 'function') refreshLayers();
   requestRender();
 }
 
 function mergeDown(){
-  const d = App.doc;
-  if (d.active === 0){ setStatus('Нижнего слоя нет'); return; }
-  let top = activeLayer(), low = d.layers[d.active - 1];
+  const ent = activeEntry();
+  const list = ent.parent;
+  const top = ent.layer;
+  const idx = list.indexOf(top);
+  if (idx <= 0){ setStatus('Нижнего слоя нет'); return; }
+  const low = list[idx - 1];
+  if (top.kind === 'group' || low.kind === 'group'){
+    setStatus('Группы не объединяются: раскройте группу и объедините слои внутри неё');
+    return;
+  }
   let merged = false;
 
   /* верхний — корректирующий: запекаем его в слой под ним */
@@ -739,15 +847,15 @@ function mergeDown(){
       applyAdjustmentToCanvas(low.canvas, top.adj, top.opacity / 100);
     }
     low._styleDirty = true;
-    d.layers.splice(d.active, 1);
-    d.active = d.active - 1;
+    list.splice(idx, 1);
+    setActiveLayer(low);
     merged = true;
   } else {
     /* под верхним корректирующий слой — запекаем его в слой под ним,
        иначе коррекция начнёт действовать и на содержимое верхнего */
     if (low.kind === 'adjustment'){
-      if (d.active < 2){ setStatus('Под корректирующим слоем нет слоя для запекания'); return; }
-      const below = d.layers[d.active - 2];
+      if (idx < 2){ setStatus('Под корректирующим слоем нет слоя для запекания'); return; }
+      const below = list[idx - 2];
       if (typeof applyAdjustmentToCanvas !== 'function'){ setStatus('Реестр коррекций недоступен'); return; }
       if (low.mask && low.maskOn && typeof applyAdjustmentToCanvasMasked === 'function'){
         applyAdjustmentToCanvasMasked(below.canvas, low.adj, low.opacity / 100, low.mask);
@@ -755,14 +863,14 @@ function mergeDown(){
         applyAdjustmentToCanvas(below.canvas, low.adj, low.opacity / 100);
       }
       below._styleDirty = true;
-      d.layers.splice(d.active - 1, 1);
-      d.active = d.active - 1;
-      low = d.layers[d.active - 1];
+      list.splice(idx - 1, 1);
+      setActiveLayer(below);
+      low = below;
     }
     /* маску верхнего применяем к его КОПИИ, чтобы не стереть нижний слой */
     let topContent = top.canvas;
     if (top.mask && top.maskOn){
-      topContent = mkCanvas(d.width, d.height);
+      topContent = mkCanvas(App.doc.width, App.doc.height);
       const tcm = topContent.getContext('2d');
       tcm.drawImage(top.canvas, 0, 0);
       tcm.globalCompositeOperation = 'destination-in';
@@ -775,8 +883,8 @@ function mergeDown(){
     lc.globalCompositeOperation = blendCanvas(top.blend);
     lc.drawImage(topContent, top.x - low.x, top.y - low.y);
     lc.restore();
-    d.layers.splice(d.active, 1);
-    d.active = d.active - 1;
+    list.splice(list.indexOf(top), 1);
+    setActiveLayer(low);
     low._styleDirty = true;
     merged = true;
   }
@@ -808,6 +916,52 @@ function commitLayerMove(l){
   requestRender();
 }
 
+/* ── группы v5.0 ── */
+function addNewGroup(){
+  const ent = activeEntry();
+  const g = newGroup();
+  const idx = ent.parent.indexOf(ent.layer);
+  ent.parent.splice(idx + 1, 0, g);
+  setActiveLayer(g);
+  pushHistory('Новая группа');
+  if (typeof refreshLayers === 'function') refreshLayers();
+  requestRender();
+  setStatus('Группа создана. «Группа из слоя» — обернуть активный слой');
+}
+
+/* Ctrl+G как в Photoshop: обернуть активный слой в новую группу */
+function groupFromActive(){
+  const ent = activeEntry();
+  if (ent.depth > 0){ setStatus('Слой уже внутри группы'); return; }
+  const g = newGroup('Группа ' + LAYER_ID);
+  const list = ent.parent;
+  const idx = list.indexOf(ent.layer);
+  list.splice(idx, 1);
+  g.children.push(ent.layer);
+  list.splice(idx, 0, g);
+  setActiveLayer(ent.layer);
+  pushHistory('Группа из слоя');
+  if (typeof refreshLayers === 'function') refreshLayers();
+  requestRender();
+  setStatus('Активный слой помещён в группу');
+}
+
+/* вынуть содержимое группы на уровень её родителя */
+function ungroupActive(){
+  const ent = activeEntry();
+  const g = ent.layer;
+  if (g.kind !== 'group'){ setStatus('Активный слой — не группа'); return; }
+  const list = ent.parent;
+  const idx = list.indexOf(g);
+  list.splice(idx, 1, ...(g.children || []));
+  const first = (g.children || [])[0] || null;
+  if (first) setActiveLayer(first);
+  pushHistory('Разгруппирование');
+  if (typeof refreshLayers === 'function') refreshLayers();
+  requestRender();
+  setStatus('Группа раскрыта: содержимое поднято на уровень выше');
+}
+
 /* ── смарт-объекты v4.0 ── */
 function convertToSmartObject(){
   const l = activeLayer();
@@ -837,11 +991,8 @@ function rebuildSmart(l){
   l._styleDirty = true;
 }
 
-/* ── центрирование содержимого слоя на холсте ── */
-function centerLayerContent(){
-  const l = activeLayer();
-  if (!l){ setStatus('Нет документа'); return; }
-  if (l.kind === 'adjustment'){ setStatus('Корректирующий слой не имеет содержимого'); return; }
+/* ── границы содержимого слоя (по альфе) ── */
+function layerBBox(l){
   const w = l.canvas.width, h = l.canvas.height;
   const id = l.canvas.getContext('2d').getImageData(0, 0, w, h).data;
   let minX = w, minY = h, maxX = -1, maxY = -1;
@@ -855,12 +1006,28 @@ function centerLayerContent(){
       }
     }
   }
-  if (maxX < 0){ setStatus('Слой пуст — нечего центрировать'); return; }
-  const bw = maxX - minX + 1, bh = maxY - minY + 1;
-  l.x = Math.round((App.doc.width - bw) / 2 - minX);
-  l.y = Math.round((App.doc.height - bh) / 2 - minY);
+  if (maxX < 0) return null;
+  return { minX, minY, maxX, maxY, bw: maxX - minX + 1, bh: maxY - minY + 1 };
+}
+
+/* ── выравнивание содержимого слоя на холсте v5.0 ──
+   mode: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'center' */
+function alignLayerContent(mode){
+  const l = activeLayer();
+  if (!l){ setStatus('Нет документа'); return; }
+  if (l.kind === 'adjustment'){ setStatus('Корректирующий слой не имеет содержимого'); return; }
+  if (l.kind === 'group'){ setStatus('Сначала выберите слой внутри группы'); return; }
+  const bb = layerBBox(l);
+  if (!bb){ setStatus('Слой пуст — нечего выравнивать'); return; }
+  const d = App.doc;
+  if (mode === 'left') l.x = -bb.minX;
+  else if (mode === 'hcenter' || mode === 'center') l.x = Math.round((d.width - bb.bw) / 2 - bb.minX);
+  else if (mode === 'right') l.x = d.width - bb.bw - bb.minX;
+  if (mode === 'top') l.y = -bb.minY;
+  else if (mode === 'vcenter' || mode === 'center') l.y = Math.round((d.height - bb.bh) / 2 - bb.minY);
+  else if (mode === 'bottom') l.y = d.height - bb.bh - bb.minY;
   commitLayerMove(l);
-  setStatus('Содержимое слоя центрировано');
+  setStatus('Содержимое слоя выровнено: ' + mode);
 }
 
 /* ── загрузка изображения ── */
