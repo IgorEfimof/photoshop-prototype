@@ -19,6 +19,12 @@ const App = {
   textStyle: { size: 48, family: 'Arial', bold: false, italic: false },
   shape: { kind: 'rect', stroke: 0 },
   zoom: 1,
+  dodge: { mode: 'dodge', exposure: 30 },   // осветлитель/затемнитель
+  smudgeStrength: 60,                        // палец
+  blurBrush: { mode: 'blur', strength: 50 }, // размытие/резкость кистью
+  rulers: true,                              // линейки
+  guides: [],                                // направляющие [{axis:'h'|'v', pos}]
+  transform: null,                           // свободная трансформация
   // живой предпросмотр штриха (кисть/ластик/штамп/фигуры/градиент)
   strokeShape: null, strokeColored: null, strokeLayerId: 0,
   strokeOpacity: 1, strokeMode: 'over', strokeName: '',
@@ -53,12 +59,23 @@ function blendCanvas(name){ return name === 'normal' ? 'source-over' : name; }
 /* ── документ и слои ── */
 let LAYER_ID = 1;
 
+/* стили слоя (как в Photoshop: тень и обводка) */
+function defaultLayerStyle(){
+  return {
+    shadow: { on: false, color: '#000000', dx: 8, dy: 8, blur: 10, opacity: 70 },
+    stroke: { on: false, color: '#ff0000', width: 4 },
+  };
+}
+
 function newLayer(name){
   const d = App.doc;
   const l = {
     id: LAYER_ID++, name: name || ('Слой ' + LAYER_ID),
     canvas: mkCanvas(d ? d.width : 100, d ? d.height : 100),
     visible: true, opacity: 100, blend: 'normal', x: 0, y: 0,
+    style: defaultLayerStyle(),   // стили слоя
+    meta: null,                   // метаданные (например, редактируемый текст)
+    _styleDirty: true, _shadowCanvas: null, _strokeCanvas: null,
   };
   return l;
 }
@@ -78,6 +95,8 @@ function createDocument(w, h, whiteBg, title){
   App.doc.layers.push(bg);
   App.doc.active = 0;
   App.selection = null;
+  App.transform = null;
+  App.guides = [];
   App.history = []; App.historyIndex = -1;
   pushHistory(title || 'Новый документ');
   return App.doc;
@@ -174,6 +193,8 @@ function snapshotState(){
     layers: d.layers.map(l => ({
       id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
       blend: l.blend, x: l.x, y: l.y,
+      style: JSON.parse(JSON.stringify(l.style)),
+      meta: l.meta ? JSON.parse(JSON.stringify(l.meta)) : null,
       data: l.canvas.toDataURL('image/png'),
     })),
   };
@@ -184,17 +205,22 @@ function pushHistory(name){
   App.history.push({ name, state: snapshotState() });
   if (App.history.length > HISTORY_MAX) App.history.shift();
   App.historyIndex = App.history.length - 1;
+  for (const l of App.doc.layers) l._styleDirty = true;
   if (typeof renderHistory === 'function') renderHistory();
+  if (typeof updateHistogramSoon === 'function') updateHistogramSoon();
 }
 
 async function restoreState(st){
   const layers = [];
   for (const s of st.layers){
     const img = await loadImg(s.data);
-    const l = {
-      id: s.id, name: s.name, visible: s.visible, opacity: s.opacity,
-      blend: s.blend, x: s.x, y: s.y, canvas: mkCanvas(st.w, st.h),
-    };
+    const l = newLayer(s.name);
+    l.id = s.id;
+    l.visible = s.visible; l.opacity = s.opacity;
+    l.blend = s.blend; l.x = s.x; l.y = s.y;
+    l.style = s.style ? JSON.parse(JSON.stringify(s.style)) : defaultLayerStyle();
+    l.meta = s.meta ? JSON.parse(JSON.stringify(s.meta)) : null;
+    l.canvas = mkCanvas(st.w, st.h);
     l.canvas.getContext('2d').drawImage(img, 0, 0);
     layers.push(l);
   }
@@ -235,6 +261,70 @@ async function jumpToHistory(i){
   setStatus('История: ' + App.history[i].name);
 }
 
+/* ── стили слоя: кэш тени и обводки ── */
+function makeSilhouette(l, color){
+  const d = App.doc;
+  const sil = mkCanvas(d.width, d.height);
+  const sc = sil.getContext('2d');
+  sc.drawImage(l.canvas, l.x, l.y);
+  sc.globalCompositeOperation = 'source-in';
+  sc.fillStyle = color;
+  sc.fillRect(0, 0, d.width, d.height);
+  return sil;
+}
+
+function buildStyleCache(l){
+  const d = App.doc;
+  l._shadowCanvas = null;
+  l._strokeCanvas = null;
+  const st = l.style;
+  if (st.shadow.on){
+    const sil = makeSilhouette(l, st.shadow.color);
+    const sh = mkCanvas(d.width, d.height);
+    const shc = sh.getContext('2d');
+    shc.filter = 'blur(' + st.shadow.blur + 'px)';
+    shc.drawImage(sil, st.shadow.dx, st.shadow.dy);
+    shc.filter = 'none';
+    l._shadowCanvas = sh;
+  }
+  if (st.stroke.on){
+    const sil = makeSilhouette(l, st.stroke.color);
+    const stk = mkCanvas(d.width, d.height);
+    const kc = stk.getContext('2d');
+    const r = Math.max(1, st.stroke.width / 2);
+    for (let i = 0; i < 16; i++){
+      const a = i / 16 * Math.PI * 2;
+      kc.drawImage(sil, Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r));
+    }
+    if (st.stroke.width > 4){
+      for (let i = 0; i < 16; i++){
+        const a = i / 16 * Math.PI * 2 + Math.PI / 16;
+        kc.drawImage(sil, Math.round(Math.cos(a) * r * 0.5), Math.round(Math.sin(a) * r * 0.5));
+      }
+    }
+    l._strokeCanvas = stk;
+  }
+  l._styleDirty = false;
+}
+
+/* ── свободная трансформация: матрица ──
+   M = перенос в центр холста → сдвиг (dx,dy) → поворот → масштаб */
+function transformMatrix(t){
+  const d = App.doc;
+  const cx = d.width / 2, cy = d.height / 2;
+  const cos = Math.cos(t.rot), sin = Math.sin(t.rot);
+  const a = t.sx * cos, b = t.sx * sin, c = -t.sy * sin, dd = t.sy * cos;
+  return {
+    a, b, c, d: dd,
+    e: cx + t.dx - (a * cx + c * cy),
+    f: cy + t.dy - (b * cx + dd * cy),
+  };
+}
+
+function transformPoint(m, x, y){
+  return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
+}
+
 /* ── композиция слоёв на экран ── */
 function composite(){
   const d = App.doc;
@@ -244,9 +334,39 @@ function composite(){
   const act = activeLayer();
   for (const l of d.layers){
     if (!l.visible) continue;
+    const isT = App.transform && App.transform.layerId === l.id;
+    if (l._styleDirty && !isT) buildStyleCache(l);
     v.save();
     v.globalAlpha = l.opacity / 100;
+    if (isT){
+      const m = transformMatrix(App.transform);
+      v.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+      v.drawImage(l.canvas, 0, 0);
+      v.restore();
+      continue;
+    }
     v.globalCompositeOperation = blendCanvas(l.blend);
+    /* стили слоя: тень и обводка под содержимым */
+    const st = l.style;
+    if (st.shadow.on && l._shadowCanvas){
+      v.save();
+      v.globalAlpha = st.shadow.opacity / 100;
+      v.globalCompositeOperation = 'source-over';
+      v.drawImage(l._shadowCanvas, 0, 0);
+      v.restore();
+      v.save();
+      v.globalAlpha = l.opacity / 100;
+      v.globalCompositeOperation = blendCanvas(l.blend);
+    }
+    if (st.stroke.on && l._strokeCanvas){
+      v.save();
+      v.globalCompositeOperation = 'source-over';
+      v.drawImage(l._strokeCanvas, 0, 0);
+      v.restore();
+      v.save();
+      v.globalAlpha = l.opacity / 100;
+      v.globalCompositeOperation = blendCanvas(l.blend);
+    }
     v.drawImage(l.canvas, l.x, l.y);
     v.restore();
     if (act && l.id === App.strokeLayerId && (App.strokeColored || App.strokeShape)){
@@ -388,6 +508,8 @@ function duplicateLayer(){
   l.canvas = mkCanvas(d.width, d.height);
   l.canvas.getContext('2d').drawImage(src.canvas, 0, 0);
   l.opacity = src.opacity; l.blend = src.blend; l.visible = src.visible;
+  l.style = JSON.parse(JSON.stringify(src.style || defaultLayerStyle()));
+  l.meta = src.meta ? JSON.parse(JSON.stringify(src.meta)) : null;
   d.layers.splice(d.active + 1, 0, l);
   d.active = d.active + 1;
   pushHistory('Дубликат слоя');

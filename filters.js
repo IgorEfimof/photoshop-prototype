@@ -232,6 +232,126 @@ function fxVignette(strength){
   });
 }
 
+/* ── новые фильтры v2.0 ── */
+
+/* нерезкое маскирование: orig + k·(orig − blur) */
+function fxUSM(radius, amount){
+  applyToActiveLayer('Нерезкое маскирование', (tc, temp) => {
+    const l = activeLayer();
+    const w = temp.width, h = temp.height;
+    const src = l.canvas.getContext('2d').getImageData(0, 0, w, h);
+    const bl = mkCanvas(w, h);
+    const bc = bl.getContext('2d');
+    bc.filter = 'blur(' + radius + 'px)';
+    bc.drawImage(l.canvas, 0, 0);
+    bc.filter = 'none';
+    const bd = bc.getImageData(0, 0, w, h);
+    const s = src.data, b = bd.data;
+    const out = tc.createImageData(w, h);
+    const o = out.data;
+    const k = amount / 100;
+    for (let i = 0; i < s.length; i += 4){
+      o[i] = clamp(Math.round(s[i] + k * (s[i] - b[i])), 0, 255);
+      o[i + 1] = clamp(Math.round(s[i + 1] + k * (s[i + 1] - b[i + 1])), 0, 255);
+      o[i + 2] = clamp(Math.round(s[i + 2] + k * (s[i + 2] - b[i + 2])), 0, 255);
+      o[i + 3] = s[i + 3];
+    }
+    tc.putImageData(out, 0, 0);
+  });
+}
+
+/* радиальное (зум) размытие: усреднение масштабированных копий */
+function fxRadialBlur(strength){
+  applyToActiveLayer('Радиальное размытие', (tc, temp) => {
+    const l = activeLayer();
+    const w = temp.width, h = temp.height;
+    const n = 10;
+    tc.drawImage(l.canvas, 0, 0);
+    for (let i = 1; i <= n; i++){
+      const k = 1 - (strength / 100) * (i / n) * 0.3;
+      tc.save();
+      tc.globalAlpha = 1 / i;
+      tc.translate(w / 2, h / 2);
+      tc.scale(k, k);
+      tc.translate(-w / 2, -h / 2);
+      tc.drawImage(l.canvas, 0, 0);
+      tc.restore();
+    }
+  });
+}
+
+/* скручивание: поворот пикселя зависит от удалённости от центра */
+function fxTwirl(angle){
+  applyToActiveLayer('Скручивание', (tc, temp) => {
+    const l = activeLayer();
+    const w = temp.width, h = temp.height;
+    const src = l.canvas.getContext('2d').getImageData(0, 0, w, h);
+    const s = src.data;
+    const out = tc.createImageData(w, h);
+    const o = out.data;
+    const cx = w / 2, cy = h / 2;
+    const maxR = Math.hypot(cx, cy);
+    const rad = angle * Math.PI / 180;
+    for (let y = 0; y < h; y++){
+      for (let x = 0; x < w; x++){
+        const i = (y * w + x) * 4;
+        const dx = x - cx, dy = y - cy;
+        const r = Math.hypot(dx, dy);
+        if (r >= maxR || r < 1){
+          o[i] = s[i]; o[i + 1] = s[i + 1]; o[i + 2] = s[i + 2]; o[i + 3] = s[i + 3];
+          continue;
+        }
+        const t = 1 - r / maxR;
+        const ang = rad * t * t;
+        const cs = Math.cos(-ang), sn = Math.sin(-ang);
+        const sxp = cx + dx * cs - dy * sn;
+        const syp = cy + dx * sn + dy * cs;
+        const xi = clamp(Math.round(sxp), 0, w - 1);
+        const yi = clamp(Math.round(syp), 0, h - 1);
+        const j = (yi * w + xi) * 4;
+        o[i] = s[j]; o[i + 1] = s[j + 1]; o[i + 2] = s[j + 2]; o[i + 3] = s[j + 3];
+      }
+    }
+    tc.putImageData(out, 0, 0);
+  });
+}
+
+/* градиентная карта: яркость пикселя → цвет от основного к фоновому */
+function fxGradientMap(){
+  const fr = parseInt(App.fg.slice(1, 3), 16), fg = parseInt(App.fg.slice(3, 5), 16), fb = parseInt(App.fg.slice(5, 7), 16);
+  const br = parseInt(App.bg.slice(1, 3), 16), bg = parseInt(App.bg.slice(3, 5), 16), bb = parseInt(App.bg.slice(5, 7), 16);
+  colorOp('Градиентная карта', (r, g, b) => {
+    const t = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return [fr + (br - fr) * t, fg + (bg - fg) * t, fb + (bb - fb) * t];
+  });
+}
+
+/* фотофильтр: тёплый или холодный оттенок (умножение с плотностью) */
+function fxPhotoFilter(kind, density){
+  const tint = kind === 'warm' ? [255, 177, 102] : [102, 177, 255];
+  const dd = density / 100;
+  colorOp('Фотофильтр', (r, g, b) => {
+    const mr = r * tint[0] / 255, mg = g * tint[1] / 255, mb = b * tint[2] / 255;
+    return [r + (mr - r) * dd, g + (mg - g) * dd, b + (mb - b) * dd];
+  });
+}
+
+/* ветер: направленные горизонтальные полосы */
+function fxWind(dir, strength){
+  applyToActiveLayer('Ветер', (tc, temp) => {
+    const l = activeLayer();
+    tc.drawImage(l.canvas, 0, 0);
+    const n = Math.max(1, Math.round(strength / 10));
+    const sign = dir === 'left' ? -1 : 1;
+    for (let i = 1; i <= n; i++){
+      tc.save();
+      tc.globalAlpha = 0.5 / i;
+      tc.drawImage(l.canvas, sign * i * 2, 0);
+      tc.restore();
+    }
+  });
+}
+
 /* ── диалоги фильтров: {title, fields, run} ──
    поле: {key, label, type:'range'|'number'|'textarea'|'select'|'checkbox'|'text',
           min, max, step, value, options:[['value','label']]} */
@@ -301,5 +421,41 @@ const FILTER_DIALOGS = {
     title: 'Виньетка',
     fields: [{ key: 'strength', label: 'Сила затемнения', type: 'range', min: 0, max: 100, value: 50 }],
     run: (v) => fxVignette(v.strength),
+  },
+  'fx-usm': {
+    title: 'Нерезкое маскирование',
+    fields: [
+      { key: 'radius', label: 'Радиус, px', type: 'range', min: 1, max: 20, value: 3 },
+      { key: 'amount', label: 'Сила, %', type: 'range', min: 10, max: 200, value: 80 },
+    ],
+    run: (v) => fxUSM(v.radius, v.amount),
+  },
+  'fx-radial': {
+    title: 'Радиальное размытие (зум)',
+    fields: [{ key: 'strength', label: 'Сила', type: 'range', min: 5, max: 100, value: 30 }],
+    run: (v) => fxRadialBlur(v.strength),
+  },
+  'fx-twirl': {
+    title: 'Скручивание',
+    fields: [{ key: 'angle', label: 'Угол, ° (минус — против часовой)', type: 'range', min: -180, max: 180, value: 90 }],
+    run: (v) => fxTwirl(v.angle),
+  },
+  'fx-wind': {
+    title: 'Ветер',
+    fields: [
+      { key: 'dir', label: 'Направление', type: 'select', value: 'right',
+        options: [['right', 'Вправо'], ['left', 'Влево']] },
+      { key: 'strength', label: 'Сила', type: 'range', min: 10, max: 100, value: 40 },
+    ],
+    run: (v) => fxWind(v.dir, v.strength),
+  },
+  'fx-photofilter': {
+    title: 'Фотофильтр',
+    fields: [
+      { key: 'kind', label: 'Фильтр', type: 'select', value: 'warm',
+        options: [['warm', 'Тёплый (85)'], ['cool', 'Холодный (80)']] },
+      { key: 'density', label: 'Плотность', type: 'range', min: 0, max: 100, value: 40 },
+    ],
+    run: (v) => fxPhotoFilter(v.kind, v.density),
   },
 };

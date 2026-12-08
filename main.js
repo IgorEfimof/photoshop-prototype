@@ -102,9 +102,95 @@ function drawOverlay(){
     for (let i = 1; i < lassoPts.length; i++) p.lineTo(lassoPts[i].x, lassoPts[i].y);
     drawAnts(p);
   }
+
+  /* многоугольное лассо: линии + резиновая нить к курсору */
+  if (polyPts && polyPts.length){
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = lw;
+    c.setLineDash([4 / z, 3 / z]);
+    c.beginPath();
+    polyPts.forEach((pt, i) => i ? c.lineTo(pt.x, pt.y) : c.moveTo(pt.x, pt.y));
+    if (App.mouseDoc && App.tool === 'lasso-poly') c.lineTo(App.mouseDoc.x, App.mouseDoc.y);
+    c.stroke();
+    c.setLineDash([]);
+  }
+
+  /* направляющие */
+  for (const g of App.guides){
+    c.strokeStyle = '#00c8ff';
+    c.lineWidth = lw;
+    c.beginPath();
+    if (g.axis === 'h'){ c.moveTo(0, g.pos); c.lineTo(App.doc.width, g.pos); }
+    else { c.moveTo(g.pos, 0); c.lineTo(g.pos, App.doc.height); }
+    c.stroke();
+  }
+  if (guideDrag){
+    c.strokeStyle = '#00c8ff';
+    c.lineWidth = lw;
+    c.setLineDash([6 / z, 4 / z]);
+    c.beginPath();
+    if (guideDrag.axis === 'h'){ c.moveTo(0, guideDrag.pos); c.lineTo(App.doc.width, guideDrag.pos); }
+    else { c.moveTo(guideDrag.pos, 0); c.lineTo(guideDrag.pos, App.doc.height); }
+    c.stroke();
+    c.setLineDash([]);
+  }
+
+  /* рамка свободной трансформации */
+  if (App.transform){
+    const handles = transformHandles();
+    c.strokeStyle = '#ffd60a';
+    c.lineWidth = lw;
+    c.setLineDash([4 / z, 4 / z]);
+    c.beginPath();
+    handles.slice(0, 4).forEach((pt, i) => i ? c.lineTo(pt.x, pt.y) : c.moveTo(pt.x, pt.y));
+    c.closePath();
+    c.stroke();
+    c.setLineDash([]);
+    for (const pt of handles){
+      c.fillStyle = '#ffffff';
+      c.strokeStyle = '#000000';
+      c.beginPath();
+      c.rect(pt.x - 4 / z, pt.y - 4 / z, 8 / z, 8 / z);
+      c.fill();
+      c.stroke();
+    }
+    const dd = App.doc;
+    const cx = dd.width / 2 + App.transform.dx, cy = dd.height / 2 + App.transform.dy;
+    c.beginPath();
+    c.arc(cx, cy, 4 / z, 0, Math.PI * 2);
+    c.fillStyle = '#ffd60a';
+    c.fill();
+  }
+
   if (App.selection){
     if (App.selection.path) drawAnts(App.selection.path);
     else drawAnts(rectPath(0.5, 0.5, App.doc.width - 1, App.doc.height - 1));
+  }
+
+  /* линейки: полосы с делениями вдоль верхнего и левого края */
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  if (App.rulers){
+    c.fillStyle = 'rgba(28,29,34,.92)';
+    c.fillRect(0, 0, ov.width, 14);
+    c.fillRect(0, 0, 14, ov.height);
+    c.strokeStyle = '#6a6b74';
+    c.fillStyle = '#9a9ba4';
+    c.font = '9px system-ui';
+    c.beginPath();
+    const stepDoc = z >= 1 ? 25 : z >= 0.5 ? 50 : 100;
+    for (let dx = 0; dx <= App.doc.width; dx += stepDoc){
+      const sx = dx * z;
+      c.moveTo(sx + .5, 9);
+      c.lineTo(sx + .5, 14);
+      if (dx % (stepDoc * 2) === 0 && sx > 12) c.fillText(String(dx), sx + 2, 8);
+    }
+    for (let dy = 0; dy <= App.doc.height; dy += stepDoc){
+      const sy = dy * z;
+      c.moveTo(9, sy + .5);
+      c.lineTo(14, sy + .5);
+      if (dy % (stepDoc * 2) === 0 && sy > 12) c.fillText(String(dy), 1, sy + 8);
+    }
+    c.stroke();
   }
 
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -121,7 +207,8 @@ function loop(){
     App.needsRender = false;
     composite();
   }
-  if (App.needsOverlay || App.selection || marqueeDraft || lassoPts || cropRect){
+  if (App.needsOverlay || App.selection || marqueeDraft || lassoPts || polyPts ||
+      cropRect || guideDrag || App.transform){
     App.needsOverlay = false;
     overlayTick = (overlayTick + 1) % 60000;
     drawOverlay();
@@ -269,6 +356,25 @@ function registerActions(){
     'layer-bottom': () => moveLayerEdge(false),
     'layer-merge': () => mergeDown(),
     'layer-flatten': () => flattenImage(),
+    'layer-style': () => openLayerStyleDialog(),
+    'layer-edit-text': () => {
+      const l = activeLayer();
+      if (l && l.meta && l.meta.kind === 'text') openTextDialog(null, l.meta);
+      else setStatus('Активный слой — не текстовый (создайте текст инструментом T)');
+    },
+
+    /* трансформация и вид */
+    'transform-start': () => { if (App.doc) startTransform(); },
+    'toggle-rulers': () => {
+      App.rulers = !App.rulers;
+      requestOverlay();
+      setStatus('Линейки ' + (App.rulers ? 'включены: тяните от края холста, чтобы создать направляющую' : 'выключены'));
+    },
+    'clear-guides': () => {
+      App.guides = [];
+      requestOverlay();
+      setStatus('Направляющие убраны');
+    },
 
     /* вид */
     'zoom-in': () => zoomBy(1.25),
@@ -301,7 +407,8 @@ const TOOL_KEYS = {
   KeyV: 'move', KeyM: 'marquee-rect', KeyO: 'marquee-ellipse', KeyL: 'lasso',
   KeyB: 'brush', KeyN: 'pencil', KeyE: 'eraser', KeyG: 'fill', KeyR: 'gradient',
   KeyT: 'text', KeyU: 'shape', KeyC: 'crop', KeyI: 'eyedropper', KeyS: 'stamp',
-  KeyH: 'hand', KeyZ: 'zoom',
+  KeyW: 'dodgeburn', KeyF: 'smudge', KeyK: 'blurbrush', KeyP: 'lasso-poly',
+  KeyA: 'redeye', KeyH: 'hand', KeyZ: 'zoom',
 };
 
 function initKeyboard(){
@@ -325,16 +432,26 @@ function initKeyboard(){
     if (ctrl && code === 'KeyA'){ e.preventDefault(); dispatchAction('select-all'); return; }
     if (ctrl && code === 'KeyD'){ e.preventDefault(); dispatchAction('deselect'); return; }
     if (ctrl && code === 'KeyI'){ e.preventDefault(); dispatchAction('adj-invert'); return; }
+    if (ctrl && code === 'KeyT'){ e.preventDefault(); dispatchAction('transform-start'); return; }
     if (ctrl && (code === 'Equal' || code === 'NumpadAdd')){ e.preventDefault(); dispatchAction('zoom-in'); return; }
     if (ctrl && code === 'Minus'){ e.preventDefault(); dispatchAction('zoom-out'); return; }
     if (ctrl && code === 'Digit0'){ e.preventDefault(); dispatchAction('zoom-fit'); return; }
     if (ctrl && code === 'Digit1'){ e.preventDefault(); dispatchAction('zoom-100'); return; }
 
     if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); dispatchAction('clear-selection'); return; }
-    if (e.key === 'Enter' && cropRect){ e.preventDefault(); applyCropTool(); return; }
+    if (e.key === 'Enter'){
+      if (App.transform){ e.preventDefault(); applyTransform(); return; }
+      if (polyPts){ e.preventDefault(); closePolyLasso(); return; }
+      if (cropRect){ e.preventDefault(); applyCropTool(); return; }
+      return;
+    }
     if (e.key === 'Escape'){
-      cancelCropTool();
-      marqueeDraft = null; lassoPts = null;
+      if (App.transform) cancelTransform();
+      else if (polyPts) cancelPolyLasso();
+      else {
+        cancelCropTool();
+        marqueeDraft = null; lassoPts = null;
+      }
       closeMenus();
       requestOverlay();
       return;

@@ -7,11 +7,15 @@
 const ptr = { down: false, last: null, start: null };
 let marqueeDraft = null;      // {path} черновик выделения
 let lassoPts = null;
+let polyPts = null;           // многоугольное лассо
 let cropRect = null, cropDragging = false, cropStart = null;
 let shapeDrag = null;
 let gradDrag = null;
 let moveDrag = null, handDrag = null;
 let stampSrc = null, stampSnapshot = null, stampStart = null;
+let smudgeLast = null;        // позиция «пальца» на предыдущем шаге
+let guideDrag = null;         // создание направляющей из линейки
+let transformDrag = null;     // взаимодействие с рамкой трансформации
 
 /* ── координаты документа ── */
 function docPos(e){
@@ -223,39 +227,342 @@ function stampClone(p, isFirst){
   App.strokeColored.getContext('2d').drawImage(s, p.x - size / 2, p.y - size / 2);
 }
 
+/* ── осветлитель/затемнитель ── */
+function dodgeBurnStamp(p){
+  const l = activeLayer();
+  const lc = l.canvas.getContext('2d');
+  const size = App.brush.size, r = size / 2;
+  const x0 = Math.max(0, Math.round(p.x - r)), y0 = Math.max(0, Math.round(p.y - r));
+  const x1 = Math.min(l.canvas.width - 1, Math.round(p.x + r));
+  const y1 = Math.min(l.canvas.height - 1, Math.round(p.y + r));
+  if (x1 < x0 || y1 < y0) return;
+  const W = x1 - x0 + 1, H = y1 - y0 + 1;
+  const id = lc.getImageData(x0, y0, W, H);
+  const d = id.data;
+  const k = (App.dodge.exposure / 100) * 0.5 + 0.02;
+  const dodge = App.dodge.mode === 'dodge';
+  for (let y = 0; y < H; y++){
+    for (let x = 0; x < W; x++){
+      const dx = x0 + x - p.x, dy = y0 + y - p.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > r) continue;
+      const t = Math.pow(1 - dist / r, 0.8);
+      const i = (y * W + x) * 4;
+      for (let ch = 0; ch < 3; ch++){
+        let v = d[i + ch];
+        v = dodge ? v + (255 - v) * k * t * 0.35 : v * (1 - k * t * 0.35);
+        d[i + ch] = clamp(Math.round(v), 0, 255);
+      }
+    }
+  }
+  lc.putImageData(id, x0, y0);
+  requestRender();
+}
+
+/* ── палец (smudge) ──
+   Сэмплирует ТЕКУЩЕЕ содержимое слоя (не снимок) — иначе хвост
+   штриха затирает сам себя исходным цветом фона. */
+function smudgeStamp(from, to){
+  const l = activeLayer();
+  const lc = l.canvas.getContext('2d');
+  const size = App.brush.size, r = size / 2;
+  const alpha = App.smudgeStrength / 100;
+  const dist = Math.hypot(to.x - from.x, to.y - from.y);
+  const steps = Math.max(1, Math.ceil(dist / (size / 6)));
+  for (let i = 1; i <= steps; i++){
+    const px = from.x + (to.x - from.x) * i / steps;
+    const py = from.y + (to.y - from.y) * i / steps;
+    const s = mkCanvas(size, size);
+    const sc = s.getContext('2d');
+    sc.drawImage(l.canvas, smudgeLast.x - r, smudgeLast.y - r, size, size, 0, 0, size, size);
+    sc.globalCompositeOperation = 'destination-in';
+    brushStamp(sc, r, r, size, App.brush.hardness, 'rgba(0,0,0,1)');
+    lc.save();
+    lc.globalAlpha = alpha;
+    lc.drawImage(s, px - r, py - r);
+    lc.restore();
+    smudgeLast = { x: px, y: py };
+  }
+  requestRender();
+}
+
+/* ── размытие/резкость кистью ── */
+function blurBrushStamp(from, to){
+  const l = activeLayer();
+  const lc = l.canvas.getContext('2d');
+  const size = App.brush.size, r = size / 2;
+  const k = App.blurBrush.strength / 100;
+  const isBlur = App.blurBrush.mode === 'blur';
+  const dist = Math.hypot(to.x - from.x, to.y - from.y);
+  const steps = Math.max(1, Math.ceil(dist / (size / 6)));
+  for (let si = 1; si <= steps; si++){
+    const px = from.x + (to.x - from.x) * si / steps;
+    const py = from.y + (to.y - from.y) * si / steps;
+    const x0 = Math.max(0, Math.round(px - r)), y0 = Math.max(0, Math.round(py - r));
+    const x1 = Math.min(l.canvas.width - 1, Math.round(px + r));
+    const y1 = Math.min(l.canvas.height - 1, Math.round(py + r));
+    const W = x1 - x0 + 1, H = y1 - y0 + 1;
+    if (W < 3 || H < 3) continue;
+    const id = lc.getImageData(x0, y0, W, H);
+    const d = id.data;
+    const orig = new Uint8ClampedArray(d);
+    for (let y = 0; y < H; y++){
+      for (let x = 0; x < W; x++){
+        const dx = x0 + x - px, dy = y0 + y - py;
+        if (Math.hypot(dx, dy) > r) continue;
+        const t = 1 - Math.hypot(dx, dy) / r;
+        const i = (y * W + x) * 4;
+        for (let ch = 0; ch < 3; ch++){
+          let sum = 0, cnt = 0;
+          for (let oy = -1; oy <= 1; oy++){
+            for (let ox = -1; ox <= 1; ox++){
+              const yy = clamp(y + oy, 0, H - 1), xx = clamp(x + ox, 0, W - 1);
+              sum += orig[(yy * W + xx) * 4 + ch];
+              cnt++;
+            }
+          }
+          const bv = sum / cnt;
+          const v = isBlur ? orig[i + ch] + (bv - orig[i + ch]) * k * t
+                           : orig[i + ch] + (orig[i + ch] - bv) * k * t * 1.5;
+          d[i + ch] = clamp(Math.round(v), 0, 255);
+        }
+      }
+    }
+    lc.putImageData(id, x0, y0);
+  }
+  requestRender();
+}
+
+/* ── устранение красных глаз ── */
+function redeyeFix(p){
+  const l = activeLayer();
+  const lc = l.canvas.getContext('2d');
+  const r = 24;
+  const x0 = Math.max(0, Math.round(p.x - r)), y0 = Math.max(0, Math.round(p.y - r));
+  const x1 = Math.min(l.canvas.width - 1, Math.round(p.x + r));
+  const y1 = Math.min(l.canvas.height - 1, Math.round(p.y + r));
+  const W = x1 - x0 + 1, H = y1 - y0 + 1;
+  if (W < 1 || H < 1) return;
+  const id = lc.getImageData(x0, y0, W, H);
+  const d = id.data;
+  let fixed = 0;
+  for (let i = 0; i < d.length; i += 4){
+    const rv = d[i], gv = d[i + 1], bv = d[i + 2];
+    if (rv > 100 && rv > 1.3 * (gv + bv) / 2){
+      d[i] = Math.round((gv + bv) / 2);
+      fixed++;
+    }
+  }
+  lc.putImageData(id, x0, y0);
+  pushHistory('Красные глаза');
+  if (typeof refreshThumbs === 'function') refreshThumbs();
+  requestRender();
+  setStatus(fixed ? 'Красные глаза убраны (' + fixed + ' пикс.)' : 'Красный цвет в этой зоне не найден');
+}
+
+/* ── многоугольное лассо ── */
+function polyLassoAddPoint(p){
+  if (polyPts && polyPts.length >= 3){
+    const f = polyPts[0];
+    if (Math.hypot(p.x - f.x, p.y - f.y) * App.zoom < 10){
+      closePolyLasso();
+      return;
+    }
+  }
+  if (!polyPts) polyPts = [];
+  polyPts.push(p);
+  requestOverlay();
+}
+
+function closePolyLasso(){
+  if (polyPts && polyPts.length >= 3){
+    const path = new Path2D();
+    path.moveTo(polyPts[0].x, polyPts[0].y);
+    for (let i = 1; i < polyPts.length; i++) path.lineTo(polyPts[i].x, polyPts[i].y);
+    path.closePath();
+    makeSelection(path);
+    updateSelStatus();
+    setStatus('Многоугольное лассо: область выделена');
+  }
+  polyPts = null;
+  requestOverlay();
+}
+
+function cancelPolyLasso(){
+  polyPts = null;
+  requestOverlay();
+}
+
+/* ── свободная трансформация ── */
+function transformHandles(){
+  const t = App.transform;
+  if (!t) return [];
+  const m = transformMatrix(t);
+  const d = App.doc;
+  const pts = [
+    [0, 0], [d.width, 0], [d.width, d.height], [0, d.height],
+    [d.width / 2, 0], [d.width, d.height / 2], [d.width / 2, d.height], [0, d.height / 2],
+  ];
+  return pts.map(([x, y]) => transformPoint(m, x, y));
+}
+
+function pointInQuad(pts, p){
+  let inside = false;
+  for (let i = 0, j = 3; i < 4; j = i++){
+    const xi = pts[i].x, yi = pts[i].y, xj = pts[j].x, yj = pts[j].y;
+    if (((yi > p.y) !== (yj > p.y)) && (p.x < (xj - xi) * (p.y - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+
+function startTransform(){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  if (App.transform) cancelTransform();
+  App.transform = { layerId: activeLayer().id, sx: 1, sy: 1, rot: 0, dx: 0, dy: 0 };
+  setTool('transform');
+  requestOverlay();
+  setStatus('Трансформация: углы — масштаб, снаружи рамки — поворот, внутри — сдвиг. Enter — применить, Esc — отмена');
+}
+
+function transformDown(p){
+  const t = App.transform;
+  const handles = transformHandles();
+  const z = App.zoom;
+  for (let i = 0; i < handles.length; i++){
+    if (Math.hypot(p.x - handles[i].x, p.y - handles[i].y) * z < 10){
+      const d = App.doc;
+      const pivot = { x: d.width / 2 + t.dx, y: d.height / 2 + t.dy };
+      transformDrag = {
+        kind: 'scale',
+        dist0: Math.max(4, Math.hypot(p.x - pivot.x, p.y - pivot.y)),
+        sx0: t.sx, sy0: t.sy,
+      };
+      return;
+    }
+  }
+  if (pointInQuad(handles, p)){
+    transformDrag = { kind: 'move', last: { x: p.x, y: p.y } };
+  } else {
+    const d = App.doc;
+    const pivot = { x: d.width / 2 + t.dx, y: d.height / 2 + t.dy };
+    transformDrag = {
+      kind: 'rotate',
+      startAngle: Math.atan2(p.y - pivot.y, p.x - pivot.x),
+      rot0: t.rot,
+    };
+  }
+}
+
+function transformMove(p){
+  const t = App.transform;
+  if (!transformDrag || !t) return;
+  const d = App.doc;
+  const pivot = { x: d.width / 2 + t.dx, y: d.height / 2 + t.dy };
+  if (transformDrag.kind === 'move'){
+    t.dx += p.x - transformDrag.last.x;
+    t.dy += p.y - transformDrag.last.y;
+    transformDrag.last = { x: p.x, y: p.y };
+  } else if (transformDrag.kind === 'scale'){
+    const f = clamp(Math.hypot(p.x - pivot.x, p.y - pivot.y) / transformDrag.dist0, 0.05, 20);
+    t.sx = transformDrag.sx0 * f;
+    t.sy = transformDrag.sy0 * f;
+  } else if (transformDrag.kind === 'rotate'){
+    let ang = Math.atan2(p.y - pivot.y, p.x - pivot.x) - transformDrag.startAngle;
+    if (p.shift) ang = Math.round(ang / (Math.PI / 12)) * (Math.PI / 12);
+    t.rot = transformDrag.rot0 + ang;
+  }
+  requestRender(); requestOverlay();
+  if (typeof updateTransformInfo === 'function') updateTransformInfo();
+}
+
+function applyTransform(){
+  const t = App.transform;
+  if (!t) return;
+  const l = App.doc.layers.find(x => x.id === t.layerId);
+  if (l && (t.sx !== 1 || t.sy !== 1 || t.rot !== 0 || t.dx !== 0 || t.dy !== 0)){
+    const c = mkCanvas(App.doc.width, App.doc.height);
+    const cc = c.getContext('2d');
+    const m = transformMatrix(t);
+    cc.setTransform(m.a, m.b, m.c, m.d, m.e, m.f);
+    cc.drawImage(l.canvas, 0, 0);
+    cc.setTransform(1, 0, 0, 1, 0, 0);
+    l.canvas = c;
+    l.x = 0; l.y = 0;
+    l._styleDirty = true;
+    pushHistory('Трансформация');
+    if (typeof refreshThumbs === 'function') refreshThumbs();
+  }
+  App.transform = null;
+  transformDrag = null;
+  requestRender(); requestOverlay();
+  setTool('move');
+  setStatus('Трансформация применена');
+}
+
+function cancelTransform(){
+  App.transform = null;
+  transformDrag = null;
+  requestOverlay();
+  setTool('move');
+  setStatus('Трансформация отменена');
+}
+
 /* ── текст ── */
-function openTextDialog(pos){
+function renderTextLayer(l){
+  const m = l.meta;
+  const lc = l.canvas.getContext('2d');
+  lc.clearRect(0, 0, l.canvas.width, l.canvas.height);
+  lc.fillStyle = m.color;
+  lc.font = (m.bold ? 'bold ' : '') + (m.italic ? 'italic ' : '') + m.size + 'px ' + m.family;
+  lc.textBaseline = 'top';
+  m.text.split('\n').forEach((line, i) => lc.fillText(line, m.x, m.y + i * m.size * 1.25));
+  l._styleDirty = true;
+}
+
+function openTextDialog(pos, meta){
   if (typeof openDialog !== 'function') return;
+  const isEdit = !!meta;
+  const src = isEdit ? meta : App.textStyle;
   openDialog({
-    title: 'Текст (будет растеризован в новый слой)',
+    title: isEdit ? 'Изменение текста' : 'Текст (новый слой, остаётся редактируемым)',
     fields: [
-      { key: 'text', label: 'Текст (Enter — перенос строки)', type: 'textarea', value: '' },
-      { key: 'size', label: 'Размер шрифта, px', type: 'number', min: 4, max: 500, value: App.textStyle.size },
-      { key: 'family', label: 'Шрифт', type: 'select', value: App.textStyle.family,
+      { key: 'text', label: 'Текст (Enter — перенос строки)', type: 'textarea', value: isEdit ? meta.text : '' },
+      { key: 'size', label: 'Размер шрифта, px', type: 'number', min: 4, max: 500, value: src.size },
+      { key: 'family', label: 'Шрифт', type: 'select', value: src.family,
         options: [['Arial','Arial'], ['Georgia','Georgia'], ['Times New Roman','Times New Roman'],
                   ['Courier New','Courier New'], ['Verdana','Verdana']] },
-      { key: 'bold', label: 'Жирный', type: 'checkbox', value: App.textStyle.bold },
-      { key: 'italic', label: 'Курсив', type: 'checkbox', value: App.textStyle.italic },
+      { key: 'bold', label: 'Жирный', type: 'checkbox', value: src.bold },
+      { key: 'italic', label: 'Курсив', type: 'checkbox', value: src.italic },
     ],
     onOK: (v) => {
       if (!v.text.trim()){ setStatus('Текст пуст'); return; }
       App.textStyle.size = v.size; App.textStyle.family = v.family;
       App.textStyle.bold = v.bold; App.textStyle.italic = v.italic;
+      if (isEdit){
+        Object.assign(meta, { text: v.text, size: v.size, family: v.family, bold: v.bold, italic: v.italic });
+        const l = App.doc.layers.find(x => x.meta === meta);
+        if (l) renderTextLayer(l);
+        pushHistory('Изменение текста');
+        if (typeof refreshLayers === 'function') refreshLayers();
+        requestRender();
+        setStatus('Текст изменён');
+        return;
+      }
       const d = App.doc;
       const l = newLayer('Текст');
       l.canvas = mkCanvas(d.width, d.height);
-      const lc = l.canvas.getContext('2d');
-      lc.fillStyle = App.fg;
-      lc.font = (v.bold ? 'bold ' : '') + (v.italic ? 'italic ' : '') + v.size + 'px ' + v.family;
-      lc.textBaseline = 'top';
-      const lines = v.text.split('\n');
-      lines.forEach((line, i) => lc.fillText(line, pos.x, pos.y + i * v.size * 1.25));
+      l.meta = {
+        kind: 'text', text: v.text, size: v.size, family: v.family,
+        bold: v.bold, italic: v.italic, x: Math.round(pos.x), y: Math.round(pos.y),
+        color: App.fg,
+      };
+      renderTextLayer(l);
       d.layers.splice(d.active + 1, 0, l);
       d.active = d.active + 1;
       pushHistory('Текст');
       if (typeof refreshLayers === 'function') refreshLayers();
       requestRender();
-      setStatus('Текст добавлен на новый слой');
+      setStatus('Текст добавлен. Двойной клик по слою — редактировать');
     },
   });
 }
@@ -292,10 +599,29 @@ function onPointerDown(e){
   if (!App.doc) return;
   if (e.button !== 0 && e.button !== undefined && App.tool !== 'eyedropper') return;
   e.preventDefault();
-  App.view.setPointerCapture(e.pointerId);
+  try{ App.view.setPointerCapture(e.pointerId); }catch(err){ /* синтетические события без активного указателя */ }
   const p = docPos(e);
   ptr.down = true; ptr.start = p; ptr.last = p;
   const t = App.tool;
+
+  /* активная трансформация перехватывает все события */
+  if (App.transform){
+    transformDown(p);
+    return;
+  }
+  /* создание направляющей из полосы линейки */
+  const r = App.view.getBoundingClientRect();
+  const offX = e.clientX - r.left, offY = e.clientY - r.top;
+  if (App.rulers && offY >= 0 && offY < 12){
+    guideDrag = { axis: 'h', pos: p.y };
+    requestOverlay();
+    return;
+  }
+  if (App.rulers && offX >= 0 && offX < 12){
+    guideDrag = { axis: 'v', pos: p.x };
+    requestOverlay();
+    return;
+  }
 
   if (t === 'brush' || t === 'pencil'){
     beginStroke(t === 'brush' ? 'Кисть' : 'Карандаш', 'over', App.brush.opacity / 100);
@@ -305,6 +631,20 @@ function onPointerDown(e){
     beginStroke('Ластик', 'erase', App.brush.opacity / 100);
     stampPoint(p);
     requestRender();
+  } else if (t === 'dodgeburn'){
+    dodgeBurnStamp(p);
+    ptr.last = p;
+  } else if (t === 'smudge'){
+    smudgeLast = { x: p.x, y: p.y };
+  } else if (t === 'blurbrush'){
+    blurBrushStamp(p, p);
+    ptr.last = p;
+  } else if (t === 'redeye'){
+    ptr.down = false;
+    redeyeFix(p);
+  } else if (t === 'lasso-poly'){
+    ptr.down = false;
+    polyLassoAddPoint(p);
   } else if (t === 'stamp'){
     if (p.alt){
       stampSrc = { x: p.x, y: p.y };
@@ -365,13 +705,34 @@ function onPointerMove(e){
   if (!App.doc) return;
   const p = docPos(e);
   const t = App.tool;
+  App.mouseDoc = p;
+  /* перетаскивание направляющей — идёт независимо от ptr.down */
+  if (guideDrag){
+    guideDrag.pos = guideDrag.axis === 'h' ? p.y : p.x;
+    requestOverlay();
+    return;
+  }
   if (!ptr.down){
+    if (t === 'lasso-poly' && polyPts && polyPts.length){ requestOverlay(); }
+    return;
+  }
+  if (App.transform){
+    transformMove(p);
     return;
   }
   if (t === 'brush' || t === 'pencil' || t === 'eraser'){
     strokeLine(ptr.last, p);
     ptr.last = p;
     requestRender();
+  } else if (t === 'dodgeburn'){
+    dodgeBurnStamp(p);
+    ptr.last = p;
+  } else if (t === 'smudge'){
+    smudgeStamp(ptr.last, p);
+    ptr.last = p;
+  } else if (t === 'blurbrush'){
+    blurBrushStamp(ptr.last, p);
+    ptr.last = p;
   } else if (t === 'stamp'){
     stampClone(p, false);
     ptr.last = p;
@@ -422,13 +783,38 @@ function onPointerMove(e){
 
 function onPointerUp(e){
   if (!App.doc) return;
+  /* фиксация направляющей — независима от ptr.down */
+  if (guideDrag){
+    if (guideDrag.pos >= 0 && guideDrag.pos <= (guideDrag.axis === 'h' ? App.doc.height : App.doc.width)){
+      App.guides.push({ axis: guideDrag.axis, pos: guideDrag.pos });
+      setStatus('Направляющая: ' + guideDrag.axis + ' = ' + Math.round(guideDrag.pos) + ' px. Вид → Убрать все направляющие');
+    }
+    guideDrag = null;
+    ptr.down = false;
+    requestOverlay();
+    return;
+  }
   if (!ptr.down) return;
   ptr.down = false;
   const p = docPos(e);
   const t = App.tool;
 
+  if (App.transform){
+    transformDrag = null;
+    return;
+  }
+
   if (t === 'brush' || t === 'pencil' || t === 'eraser' || t === 'stamp'){
     endStroke();
+  } else if (t === 'dodgeburn'){
+    pushHistory(App.dodge.mode === 'dodge' ? 'Осветление' : 'Затемнение');
+    if (typeof refreshThumbs === 'function') refreshThumbs();
+  } else if (t === 'smudge'){
+    pushHistory('Палец');
+    if (typeof refreshThumbs === 'function') refreshThumbs();
+  } else if (t === 'blurbrush'){
+    pushHistory(App.blurBrush.mode === 'blur' ? 'Размытие кистью' : 'Резкость кистью');
+    if (typeof refreshThumbs === 'function') refreshThumbs();
   } else if (t === 'gradient'){
     drawGradient(p);
     maskTempStrokeIfSelection();

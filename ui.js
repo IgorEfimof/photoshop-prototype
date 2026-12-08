@@ -80,6 +80,9 @@ function fieldHtml(f){
         '</select></div>';
     case 'checkbox':
       return '<label class="check-row"><input type="checkbox"' + key + (f.value ? ' checked' : '') + '> ' + f.label + '</label>';
+    case 'color':
+      return '<div class="field"><label>' + f.label + '</label>' +
+        '<input type="color"' + key + ' value="' + (f.value || '#000000') + '"></div>';
     default:
       return '<div class="field"><label>' + f.label + '</label><input type="text"' + key + ' value="' + escapeHtml(f.value || '') + '"></div>';
   }
@@ -169,6 +172,30 @@ function setToolOptions(t){
       optHint('Заливка — основной цвет, обводка — фоновый');
   } else if (t === 'text'){
     html = optHint('Кликните на холсте, введите текст. Цвет — основной, шрифт задаётся в окне.');
+  } else if (t === 'dodgeburn'){
+    html = '<span class="opt"><label>Режим</label><select id="optDodgeMode">' +
+      '<option value="dodge">Осветлить</option><option value="burn">Затемнить</option></select></span>' +
+      optRange('optDodgeExp', 'Экспозиция', 1, 100, App.dodge.exposure) +
+      optRange('optDodgeSize', 'Размер', 5, 300, App.brush.size) +
+      optHint('Красит прямо по пикселям активного слоя');
+  } else if (t === 'smudge'){
+    html = optRange('optSmudgeSize', 'Размер', 5, 300, App.brush.size) +
+           optRange('optSmudgeStr', 'Сила', 5, 100, App.smudgeStrength) +
+           optHint('Тянет изображение за курсором, как палец по мокрой краске');
+  } else if (t === 'blurbrush'){
+    html = '<span class="opt"><label>Режим</label><select id="optBlurMode">' +
+      '<option value="blur">Размытие</option><option value="sharpen">Резкость</option></select></span>' +
+      optRange('optBlurStr', 'Сила', 5, 100, App.blurBrush.strength) +
+      optRange('optBlurSize', 'Размер', 5, 300, App.brush.size);
+  } else if (t === 'lasso-poly'){
+    html = optHint('Клик — поставить точку. Клик рядом с первой точкой, повторный клик или Enter — замкнуть. Esc — отмена.');
+  } else if (t === 'redeye'){
+    html = optHint('Клик по зрачку с красным оттенком — область радиусом 24 px нейтрализуется.');
+  } else if (t === 'transform'){
+    html = '<span class="opt">Масштаб, % <input type="number" id="trScale" min="5" max="2000" value="100" style="width:70px"></span>' +
+      '<span class="opt">Поворот, ° <input type="number" id="trRot" min="-3600" max="3600" value="0" style="width:70px"></span>' +
+      '<button id="optTrApply">✔ Применить (Enter)</button>' +
+      '<button id="optTrCancel">✖ Отменить (Esc)</button>';
   } else if (t === 'crop'){
     html = '<span class="opt">Область: <b id="cropSizeInfo">—</b></span>' +
       '<button id="optCropApply" class="opt-apply">✔ Применить кадр</button>' +
@@ -208,7 +235,45 @@ function setToolOptions(t){
     document.getElementById('optCropApply').addEventListener('click', applyCropTool);
     document.getElementById('optCropCancel').addEventListener('click', cancelCropTool);
     updateCropInfo();
+  } else if (t === 'dodgeburn'){
+    const dm = document.getElementById('optDodgeMode');
+    dm.value = App.dodge.mode;
+    dm.addEventListener('change', () => App.dodge.mode = dm.value);
+    bindRange('optDodgeExp', App.dodge, 'exposure');
+    bindRange('optDodgeSize', App.brush, 'size');
+  } else if (t === 'smudge'){
+    bindRange('optSmudgeSize', App.brush, 'size');
+    bindRange('optSmudgeStr', App, 'smudgeStrength');
+  } else if (t === 'blurbrush'){
+    const bm = document.getElementById('optBlurMode');
+    bm.value = App.blurBrush.mode;
+    bm.addEventListener('change', () => App.blurBrush.mode = bm.value);
+    bindRange('optBlurStr', App.blurBrush, 'strength');
+    bindRange('optBlurSize', App.brush, 'size');
+  } else if (t === 'transform'){
+    document.getElementById('optTrApply').addEventListener('click', applyTransform);
+    document.getElementById('optTrCancel').addEventListener('click', cancelTransform);
+    document.getElementById('trScale').addEventListener('change', (e) => {
+      if (!App.transform) return;
+      const f = clamp(Number(e.target.value) / 100, 0.05, 20);
+      App.transform.sx = f; App.transform.sy = f;
+      requestRender(); requestOverlay();
+    });
+    document.getElementById('trRot').addEventListener('change', (e) => {
+      if (!App.transform) return;
+      App.transform.rot = Number(e.target.value) * Math.PI / 180;
+      requestRender(); requestOverlay();
+    });
   }
+}
+
+/* числовые поля панели трансформации синхронно с мышью */
+function updateTransformInfo(){
+  if (!App.transform) return;
+  const s = document.getElementById('trScale');
+  const r = document.getElementById('trRot');
+  if (s) s.value = Math.round(App.transform.sx * 100);
+  if (r) r.value = Math.round(App.transform.rot * 180 / Math.PI);
 }
 
 function setTool(t){
@@ -216,7 +281,7 @@ function setTool(t){
   document.querySelectorAll('[data-tool]').forEach(b =>
     b.classList.toggle('active', b.dataset.tool === t));
   const cursors = {
-    move: 'default', hand: 'grab', text: 'text', zoom: 'zoom-in',
+    move: 'default', hand: 'grab', text: 'text', zoom: 'zoom-in', transform: 'move',
   };
   App.view.style.cursor = cursors[t] || 'crosshair';
   setToolOptions(t);
@@ -231,12 +296,15 @@ function refreshLayers(){
   list.innerHTML = '';
   for (let i = d.layers.length - 1; i >= 0; i--){
     const l = d.layers[i];
+    const isText = l.meta && l.meta.kind === 'text';
     const row = document.createElement('div');
     row.className = 'layer-row' + (i === d.active ? ' active' : '');
     row.innerHTML =
       '<span class="eye ' + (l.visible ? '' : 'off') + '" title="Показать/скрыть">👁</span>' +
       '<canvas width="52" height="40"></canvas>' +
-      '<span class="lname" title="Двойной клик — переименовать">' + escapeHtml(l.name) + '</span>';
+      '<span class="lname" title="' + (isText ? 'Двойной клик — изменить текст' : 'Двойной клик — переименовать') + '">' +
+      (isText ? '<b class="tbadge" title="Редактируемый текст">T&nbsp;</b>' : '') +
+      escapeHtml(l.name) + '</span>';
     const thumb = row.querySelector('canvas');
     const tc = thumb.getContext('2d');
     const k = Math.min(52 / d.width, 40 / d.height);
@@ -254,7 +322,8 @@ function refreshLayers(){
     });
     row.querySelector('.lname').addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      renameLayerInline(row, l);
+      if (isText) openTextDialog(null, l.meta);
+      else renameLayerInline(row, l);
     });
     list.appendChild(row);
   }
@@ -287,6 +356,78 @@ function renameLayerInline(row, l){
 
 function refreshThumbs(){ refreshLayers(); }
 
+/* ── диалог стиля слоя (тень + обводка) ── */
+function openLayerStyleDialog(){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  const l = activeLayer();
+  const st = l.style;
+  openDialog({
+    title: 'Стиль слоя «' + l.name + '»',
+    fields: [
+      { key: 'shadowOn', label: 'Тень включена', type: 'checkbox', value: st.shadow.on },
+      { key: 'shadowColor', label: 'Цвет тени', type: 'color', value: st.shadow.color },
+      { key: 'shadowDx', label: 'Смещение X', type: 'range', min: -50, max: 50, value: st.shadow.dx },
+      { key: 'shadowDy', label: 'Смещение Y', type: 'range', min: -50, max: 50, value: st.shadow.dy },
+      { key: 'shadowBlur', label: 'Размытие', type: 'range', min: 0, max: 40, value: st.shadow.blur },
+      { key: 'shadowOpacity', label: 'Непрозрачность тени', type: 'range', min: 0, max: 100, value: st.shadow.opacity },
+      { key: 'strokeOn', label: 'Обводка включена', type: 'checkbox', value: st.stroke.on },
+      { key: 'strokeColor', label: 'Цвет обводки', type: 'color', value: st.stroke.color },
+      { key: 'strokeWidth', label: 'Толщина обводки', type: 'range', min: 1, max: 24, value: st.stroke.width },
+    ],
+    onOK: (v) => {
+      st.shadow.on = v.shadowOn;
+      st.shadow.color = v.shadowColor;
+      st.shadow.dx = v.shadowDx;
+      st.shadow.dy = v.shadowDy;
+      st.shadow.blur = v.shadowBlur;
+      st.shadow.opacity = v.shadowOpacity;
+      st.stroke.on = v.strokeOn;
+      st.stroke.color = v.strokeColor;
+      st.stroke.width = v.strokeWidth;
+      l._styleDirty = true;
+      pushHistory('Стиль слоя');
+      requestRender();
+      setStatus('Стиль слоя обновлён');
+    },
+  });
+}
+
+/* ── гистограмма ── */
+let histTimer = null;
+function updateHistogramSoon(){
+  if (histTimer) clearTimeout(histTimer);
+  histTimer = setTimeout(renderHistogram, 250);
+}
+
+function renderHistogram(){
+  const cv = document.getElementById('histCanvas');
+  if (!cv || !App.doc){ return; }
+  const flat = getFlattened();
+  const small = mkCanvas(128, Math.max(1, Math.round(128 * flat.height / flat.width)));
+  const sc = small.getContext('2d');
+  sc.drawImage(flat, 0, 0, small.width, small.height);
+  const data = sc.getImageData(0, 0, small.width, small.height).data;
+  const bins = new Array(64).fill(0);
+  let max = 1;
+  for (let i = 0; i < data.length; i += 4){
+    if (data[i + 3] < 8) continue;
+    const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+    const b = Math.min(63, Math.floor(lum / 4));
+    bins[b]++;
+    if (bins[b] > max) max = bins[b];
+  }
+  const c = cv.getContext('2d');
+  c.clearRect(0, 0, cv.width, cv.height);
+  c.fillStyle = '#1a1b20';
+  c.fillRect(0, 0, cv.width, cv.height);
+  const bw = cv.width / 64;
+  c.fillStyle = '#9fb3d9';
+  for (let i = 0; i < 64; i++){
+    const h = Math.round(bins[i] / max * (cv.height - 6));
+    c.fillRect(i * bw, cv.height - h, bw - 0.5, h);
+  }
+}
+
 /* ── панель истории ── */
 function renderHistory(){
   const list = document.getElementById('historyList');
@@ -316,6 +457,7 @@ function refreshAllUI(){
   updateSwatches();
   updateStatusInfo();
   updateSelStatus();
+  updateHistogramSoon();
 }
 
 /* ── инициализация интерфейса ── */
@@ -370,6 +512,10 @@ function initUI(){
     App.fg = '#000000'; App.bg = '#ffffff';
     updateSwatches();
   });
+
+  /* гистограмма: кнопка обновления */
+  const hb = document.getElementById('btnHistUpdate');
+  if (hb) hb.addEventListener('click', renderHistogram);
 }
 
 initUI();

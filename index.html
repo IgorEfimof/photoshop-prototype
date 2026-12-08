@@ -29,6 +29,7 @@
     <div class="dropdown">
       <button data-action="undo">Отменить<span class="sc">Ctrl+Z</span></button>
       <button data-action="redo">Вернуть<span class="sc">Ctrl+Y</span></button>
+      <button data-action="transform-start">Свободная трансформация…<span class="sc">Ctrl+T</span></button>
       <div class="menu-sep"></div>
       <button data-action="fill-fg">Заполнить основным цветом</button>
       <button data-action="fill-bg">Заполнить фоновым цветом</button>
@@ -61,6 +62,8 @@
       <button data-action="layer-new">Новый слой<span class="sc">Ctrl+Shift+N</span></button>
       <button data-action="layer-duplicate">Дублировать слой<span class="sc">Ctrl+J</span></button>
       <button data-action="layer-delete">Удалить слой</button>
+      <button data-action="layer-style">Стиль слоя (тень, обводка)…</button>
+      <button data-action="layer-edit-text">Изменить текст слоя…</button>
       <div class="menu-sep"></div>
       <button data-action="layer-up">Поднять слой выше</button>
       <button data-action="layer-down">Опустить слой ниже</button>
@@ -85,9 +88,15 @@
       <button data-action="adj-invert">Инверсия<span class="sc">Ctrl+I</span></button>
       <button data-action="adj-gray">Чёрно-белый</button>
       <button data-action="adj-sepia">Сепия</button>
+      <button data-action="fx-gradmap">Градиентная карта (основной → фоновый)</button>
+      <button data-action="fx-photofilter">Фотофильтр (тёплый/холодный)…</button>
       <div class="menu-sep"></div>
       <div class="menu-header">Эффекты</div>
       <button data-action="fx-blur">Размытие по Гауссу…</button>
+      <button data-action="fx-radial">Радиальное размытие…</button>
+      <button data-action="fx-twirl">Скручивание…</button>
+      <button data-action="fx-wind">Ветер…</button>
+      <button data-action="fx-usm">Нерезкое маскирование…</button>
       <button data-action="fx-sharpen">Резкость</button>
       <button data-action="fx-emboss">Тиснение</button>
       <button data-action="fx-edges">Выделение краёв</button>
@@ -104,6 +113,9 @@
       <button data-action="zoom-out">Уменьшить<span class="sc">Ctrl+−</span></button>
       <button data-action="zoom-fit">По размеру окна<span class="sc">Ctrl+0</span></button>
       <button data-action="zoom-100">Реальный размер<span class="sc">Ctrl+1</span></button>
+      <div class="menu-sep"></div>
+      <button data-action="toggle-rulers">Линейки и направляющие</button>
+      <button data-action="clear-guides">Убрать все направляющие</button>
     </div>
   </div>
 </div>
@@ -128,6 +140,11 @@
     <button data-tool="crop" title="Кадрирование (C)">C</button>
     <button data-tool="eyedropper" title="Пипетка (I)">I</button>
     <button data-tool="stamp" title="Штамп-клон (S), Alt+клик — задать источник">S</button>
+    <button data-tool="dodgeburn" title="Осветлитель/Затемнитель (W)">W</button>
+    <button data-tool="smudge" title="Палец (F)">F</button>
+    <button data-tool="blurbrush" title="Размытие/Резкость кистью (K)">K</button>
+    <button data-tool="lasso-poly" title="Многоугольное лассо (P), Enter — замкнуть">P</button>
+    <button data-tool="redeye" title="Устранение красных глаз (A)">A</button>
     <button data-tool="hand" title="Рука (H)">H</button>
     <button data-tool="zoom" title="Масштаб (Z)">Z</button>
   </div>
@@ -184,6 +201,13 @@
     <div class="panel" id="historyPanel">
       <div class="panel-title">История</div>
       <div id="historyList"></div>
+    </div>
+
+    <div class="panel" id="histPanel">
+      <div class="panel-title">Гистограмма
+        <span class="panel-btns"><button id="btnHistUpdate" title="Обновить">⟳</button></span>
+      </div>
+      <canvas id="histCanvas" width="248" height="90" style="margin:0 10px 10px; border-radius:4px; background:#1a1b20"></canvas>
     </div>
   </div>
 </div>

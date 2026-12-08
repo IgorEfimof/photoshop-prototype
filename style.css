@@ -128,6 +128,7 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
 .layer-row .eye.off{opacity:.25}
 .layer-row canvas{width:26px; height:20px; background:#111 conic-gradient(#3a3b44 0 25%,#26272e 0 50%) 0 0/10px 10px; border:1px solid var(--border); border-radius:2px}
 .layer-row .lname{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px}
+.layer-row .tbadge{color:var(--accent2); font-weight:800}
 .layer-row input.rename{flex:1; min-width:0}
 
 /* история */
