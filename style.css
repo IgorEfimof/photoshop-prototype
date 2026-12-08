@@ -1,0 +1,173 @@
+/* ФотоШоп-прототип — тёмная тема */
+:root{
+  --bg:#1e1f24; --panel:#26272e; --panel2:#2c2d35; --panel3:#33343d;
+  --border:#3a3b44; --text:#e8e8ea; --muted:#9a9ba4;
+  --accent:#4f8ef7; --accent2:#ffd60a; --danger:#ff7b72;
+}
+*{box-sizing:border-box; margin:0; padding:0}
+html,body{height:100%}
+body{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  background:var(--bg); color:var(--text); font-size:13px;
+  display:flex; flex-direction:column; height:100dvh; overflow:hidden;
+  user-select:none; -webkit-user-select:none;
+}
+button{
+  font:inherit; color:var(--text); background:var(--panel2);
+  border:1px solid var(--border); border-radius:5px;
+  padding:4px 10px; cursor:pointer; white-space:nowrap;
+}
+button:hover{border-color:var(--accent)}
+button:disabled{opacity:.4; cursor:not-allowed}
+select,input[type=number],input[type=text],textarea{
+  font:inherit; color:var(--text); background:var(--panel2);
+  border:1px solid var(--border); border-radius:5px; padding:3px 6px;
+}
+input[type=range]{accent-color:var(--accent)}
+input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
+
+/* ── строка меню ── */
+#menubar{
+  display:flex; align-items:center; gap:2px; padding:4px 8px;
+  background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap;
+}
+.logo{font-weight:800; font-size:15px; color:#9fc3ff; margin-right:12px}
+.logo-sub{font-size:9px; font-weight:600; color:var(--accent2); margin-left:3px; vertical-align:top}
+.menu{position:relative}
+.menu-name{border:none; background:transparent; border-radius:5px; padding:5px 10px}
+.menu.open .menu-name{background:var(--panel3)}
+.dropdown{
+  display:none; position:absolute; top:100%; left:0; z-index:100; min-width:260px;
+  background:var(--panel2); border:1px solid var(--border); border-radius:7px;
+  padding:4px; box-shadow:0 8px 24px rgba(0,0,0,.55); flex-direction:column; gap:1px;
+}
+.menu.open .dropdown{display:flex}
+.dropdown button{
+  display:flex; justify-content:space-between; gap:16px; width:100%;
+  border:none; background:transparent; text-align:left; padding:6px 10px; border-radius:5px;
+}
+.dropdown button:hover{background:var(--accent); color:#fff}
+.dropdown button:hover .sc{color:#e6eeff}
+.sc{color:var(--muted); font-size:11px}
+.menu-sep{height:1px; background:var(--border); margin:4px 2px}
+.menu-header{font-size:10px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); padding:6px 10px 2px}
+
+/* ── панель опций ── */
+#optionsbar{
+  display:flex; align-items:center; gap:14px; padding:6px 12px; min-height:38px;
+  background:var(--panel); border-bottom:1px solid var(--border);
+  overflow-x:auto; flex-wrap:wrap;
+}
+.opt{display:flex; align-items:center; gap:6px; white-space:nowrap}
+.opt label{color:var(--muted); font-size:12px}
+.opt input[type=range]{width:110px}
+.opt b{min-width:28px; text-align:right; font-weight:600}
+.opt-hint{color:var(--muted); font-size:12px}
+
+/* ── рабочая область ── */
+#workspace{flex:1; display:grid; grid-template-columns:44px 1fr 268px; min-height:0}
+#toolbar{
+  display:flex; flex-direction:column; gap:3px; padding:6px 5px;
+  background:var(--panel); border-right:1px solid var(--border); overflow-y:auto;
+}
+#toolbar button{width:34px; height:32px; padding:0; font-weight:700; font-size:13px}
+#toolbar button.active{background:var(--accent); border-color:var(--accent); color:#fff}
+
+#canvasarea{display:flex; flex-direction:column; min-width:0; min-height:0; background:#18191d}
+#scrollwrap{
+  flex:1; overflow:auto; position:relative;
+  background:repeating-conic-gradient(#202126 0% 25%, #1b1c20 0% 50%) 0 0/24px 24px;
+}
+#docwrap{position:relative; margin:16px}
+#view,#overlay{display:block; position:absolute; left:0; top:0}
+#view{position:relative; box-shadow:0 4px 24px rgba(0,0,0,.6)}
+#overlay{pointer-events:none; z-index:5}
+
+#statusbar{
+  display:flex; gap:18px; padding:5px 12px; background:var(--panel);
+  border-top:1px solid var(--border); color:var(--muted); font-size:12px;
+  white-space:nowrap; overflow:hidden;
+}
+#st-zoom{color:var(--text); font-weight:600; min-width:44px}
+#st-hint{overflow:hidden; text-overflow:ellipsis}
+
+/* ── правые панели ── */
+#rightpanels{
+  display:flex; flex-direction:column; gap:0; background:var(--panel);
+  border-left:1px solid var(--border); overflow-y:auto; min-height:0;
+}
+.panel{border-bottom:1px solid var(--border); display:flex; flex-direction:column; min-height:0}
+.panel-title{
+  display:flex; align-items:center; justify-content:space-between;
+  font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.08em;
+  color:var(--muted); padding:8px 10px 6px;
+}
+.panel-btns{display:flex; gap:2px}
+.panel-btns button{padding:1px 6px; font-size:11px}
+.panel-footer{padding:8px 10px; display:flex; flex-direction:column; gap:6px}
+.panel-footer select{width:100%}
+.opacity-row{display:flex; align-items:center; gap:6px; color:var(--muted); font-size:11px}
+.opacity-row input{flex:1}
+
+/* цвет */
+.swatches{display:flex; align-items:center; gap:8px; padding:4px 10px 10px}
+.swatch{position:relative; width:44px; height:36px; border:1px solid var(--border); border-radius:5px; cursor:pointer}
+.swatch span{position:absolute; inset:4px; border-radius:3px; border:1px solid #0006}
+.swatch.bg span{inset:14px 4px 4px 14px}
+.swatch-btns{display:flex; flex-direction:column; gap:2px}
+.swatch-btns button{padding:1px 6px; font-size:11px}
+
+/* слои */
+#layersList{overflow-y:auto; max-height:180px; min-height:60px}
+.layer-row{
+  display:flex; align-items:center; gap:7px; padding:5px 8px; cursor:pointer;
+  border-bottom:1px solid #ffffff0d;
+}
+.layer-row.active{background:var(--panel3)}
+.layer-row .eye{width:20px; text-align:center; color:var(--muted); cursor:pointer}
+.layer-row .eye.off{opacity:.25}
+.layer-row canvas{width:26px; height:20px; background:#111 conic-gradient(#3a3b44 0 25%,#26272e 0 50%) 0 0/10px 10px; border:1px solid var(--border); border-radius:2px}
+.layer-row .lname{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px}
+.layer-row input.rename{flex:1; min-width:0}
+
+/* история */
+#historyList{overflow-y:auto; max-height:150px}
+.hist-row{padding:4px 12px; cursor:pointer; font-size:12px; color:var(--muted); border-bottom:1px solid #ffffff0d}
+.hist-row:hover{color:var(--text)}
+.hist-row.current{color:var(--accent2); background:var(--panel3); font-weight:600}
+
+/* ── диалоги ── */
+.modal-back{
+  position:fixed; inset:0; background:#000a; z-index:500;
+  display:flex; align-items:center; justify-content:center; padding:16px;
+}
+.modal{
+  background:var(--panel); border:1px solid var(--border); border-radius:10px;
+  width:min(440px, 94vw); max-height:88dvh; overflow:auto;
+  box-shadow:0 12px 40px #000c; display:flex; flex-direction:column;
+}
+.modal h2{font-size:14px; padding:12px 16px; border-bottom:1px solid var(--border)}
+.modal-body{padding:12px 16px; display:flex; flex-direction:column; gap:10px}
+.modal-body textarea{min-height:70px; resize:vertical}
+.field{display:flex; flex-direction:column; gap:4px}
+.field > label{color:var(--muted); font-size:12px}
+.field .frow{display:flex; align-items:center; gap:8px}
+.field .frow input[type=range]{flex:1}
+.field .frow b{min-width:34px; text-align:right}
+.field input[type=number]{width:90px}
+.modal-foot{display:flex; justify-content:flex-end; gap:8px; padding:12px 16px; border-top:1px solid var(--border)}
+.modal-foot .primary{background:var(--accent); border-color:var(--accent); color:#fff}
+.check-row{display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px}
+
+/* ── мобильная версия ── */
+@media (max-width:880px){
+  body{font-size:12px}
+  #workspace{grid-template-columns:36px 1fr; grid-template-rows:1fr auto}
+  #toolbar button{width:28px; height:28px}
+  #rightpanels{
+    grid-column:1 / -1; flex-direction:row; overflow-x:auto; border-left:none;
+    border-top:1px solid var(--border); max-height:220px;
+  }
+  .panel{min-width:210px; border-bottom:none; border-right:1px solid var(--border)}
+  #layersList,#historyList{max-height:120px}
+}

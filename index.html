@@ -3,694 +3,199 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ФотоШоп — прототип фоторедактора</title>
-<style>
-  :root{
-    --bg:#1e1f24; --panel:#26272e; --panel2:#2c2d35; --border:#3a3b44;
-    --text:#e8e8ea; --muted:#9a9ba4; --accent:#4f8ef7; --accent2:#ffd60a;
-  }
-  *{box-sizing:border-box; margin:0; padding:0}
-  html,body{height:100%}
-  body{
-    font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
-    background:var(--bg); color:var(--text);
-    display:flex; flex-direction:column; height:100dvh; overflow:hidden;
-  }
-  /* ── верхняя панель ─────────────────────────── */
-  .topbar{
-    display:flex; align-items:center; gap:10px; flex-wrap:wrap;
-    padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--border);
-  }
-  .brand{font-weight:700; font-size:1.05rem; white-space:nowrap}
-  .badge{
-    font-size:.68rem; font-weight:600; color:#1e1f24; background:var(--accent2);
-    border-radius:4px; padding:2px 6px; vertical-align:middle; margin-left:4px;
-  }
-  .spacer{flex:1}
-  button{
-    font:inherit; color:var(--text); background:var(--panel2);
-    border:1px solid var(--border); border-radius:7px;
-    padding:7px 12px; cursor:pointer; white-space:nowrap;
-  }
-  button:hover:not(:disabled){border-color:var(--accent); color:#fff}
-  button:disabled{opacity:.45; cursor:not-allowed}
-  button.primary{background:var(--accent); border-color:var(--accent); color:#fff}
-  button.primary:hover:not(:disabled){filter:brightness(1.1); color:#fff}
-  button.danger{color:#ff7b72}
-  /* ── основная сетка ─────────────────────────── */
-  .app{flex:1; display:grid; grid-template-columns:auto 1fr 320px; min-height:0}
-  /* панель инструментов */
-  .toolbar{
-    display:flex; flex-direction:column; gap:6px; padding:10px 8px;
-    background:var(--panel); border-right:1px solid var(--border); overflow-y:auto;
-  }
-  .toolbar button{width:100%; text-align:left}
-  .toolbar button.active{border-color:var(--accent); background:#31323c; color:#fff}
-  .toolbar hr{border:none; border-top:1px solid var(--border); margin:4px 0}
-  /* сцена */
-  .stage{
-    position:relative; overflow:auto; display:flex; align-items:center; justify-content:center;
-    padding:16px; background:
-      repeating-conic-gradient(#24252b 0% 25%, #202126 0% 50%) 0 0/24px 24px;
-  }
-  .stage.drag{outline:2px dashed var(--accent); outline-offset:-8px}
-  .wrap{position:relative; display:none; max-width:100%; touch-action:none; cursor:crosshair}
-  body.has-img .wrap{display:block}
-  .wrap canvas#view{display:block; max-width:100%; height:auto; box-shadow:0 4px 24px rgba(0,0,0,.5)}
-  .wrap canvas#over{position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
-  .drop-hint{
-    position:absolute; inset:0; display:flex; flex-direction:column; gap:10px;
-    align-items:center; justify-content:center; text-align:center;
-    color:var(--muted); padding:20px; user-select:none;
-  }
-  body.has-img .drop-hint{display:none}
-  .drop-hint .big{font-size:clamp(1.1rem,4vw,1.5rem); color:var(--text); font-weight:600}
-  /* правая панель */
-  .panel{
-    background:var(--panel); border-left:1px solid var(--border);
-    overflow-y:auto; padding:14px; display:flex; flex-direction:column; gap:16px;
-  }
-  .panel h3{font-size:.8rem; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:8px}
-  .section{border-bottom:1px solid var(--border); padding-bottom:14px}
-  .section:last-child{border-bottom:none}
-  label{display:block; font-size:.85rem; margin:8px 0 2px}
-  .val{color:var(--muted); float:right}
-  input[type=range]{width:100%; accent-color:var(--accent)}
-  input[type=color]{width:100%; height:34px; border:1px solid var(--border); border-radius:7px; background:var(--panel2); cursor:pointer}
-  .row{display:flex; gap:8px; flex-wrap:wrap}
-  .row button{flex:1}
-  .presets{display:grid; grid-template-columns:1fr 1fr; gap:6px}
-  .crop-info{font-size:.9rem; color:var(--muted); margin-bottom:8px}
-  .crop-info b{color:var(--text)}
-  #cropActions{display:none}
-  body.tool-crop #cropActions{display:block}
-  /* статус-бар */
-  .statusbar{
-    padding:6px 12px; background:var(--panel); border-top:1px solid var(--border);
-    color:var(--muted); font-size:.8rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
-  }
-  /* ── мобильная версия ───────────────────────── */
-  @media (max-width:880px){
-    body{height:auto; min-height:100dvh; overflow:auto}
-    .app{display:flex; flex-direction:column}
-    .toolbar{flex-direction:row; flex-wrap:wrap; border-right:none; border-bottom:1px solid var(--border)}
-    .toolbar button{width:auto; flex:1 1 auto; text-align:center}
-    .toolbar hr{width:100%; border-top:none; border-bottom:1px solid var(--border); margin:0}
-    .stage{min-height:52vh}
-    .panel{border-left:none; border-top:1px solid var(--border)}
-  }
-</style>
+<title>ФотоШоп — редактор (прототип)</title>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-<header class="topbar">
-  <div class="brand">🎨 ФотоШоп <span class="badge">прототип</span></div>
-  <div class="spacer"></div>
-  <button id="btnOpen" class="primary">📂 Открыть</button>
-  <input type="file" id="fileInput" accept="image/*" hidden>
-  <button id="btnUndo" title="Ctrl+Z">↶ Отменить</button>
-  <button id="btnRedo" title="Ctrl+Y">↷ Вернуть</button>
-  <button id="btnPng" title="Сохранить PNG">💾 PNG</button>
-  <button id="btnJpg" title="Сохранить JPG">💾 JPG</button>
-</header>
+<!-- ═══ Строка меню ═══ -->
+<div id="menubar">
+  <div class="logo">Ps<span class="logo-sub">прототип</span></div>
 
-<div class="app">
-  <nav class="toolbar">
-    <button data-tool="brush" class="active">🖌 Кисть</button>
-    <button data-tool="eraser">🧽 Ластик</button>
-    <button data-tool="crop">✂️ Кадр</button>
-    <hr>
-    <button id="rotL" title="Поворот против часовой">↺ Влево</button>
-    <button id="rotR" title="Поворот по часовой">↻ Вправо</button>
-    <button id="flipH" title="Отразить по горизонтали">⇄ Гориз.</button>
-    <button id="flipV" title="Отразить по вертикали">⇅ Верт.</button>
-  </nav>
+  <div class="menu">
+    <button class="menu-name">Файл</button>
+    <div class="dropdown">
+      <button data-action="new">Новый документ…<span class="sc">Ctrl+N</span></button>
+      <button data-action="open">Открыть изображение…<span class="sc">Ctrl+O</span></button>
+      <button data-action="place">Поместить изображение как слой…</button>
+      <div class="menu-sep"></div>
+      <button data-action="export-png">Сохранить как PNG</button>
+      <button data-action="export-jpg">Сохранить как JPG</button>
+    </div>
+  </div>
 
-  <main class="stage" id="stage">
-    <div class="wrap" id="wrap">
-      <canvas id="view" width="10" height="10"></canvas>
-      <canvas id="over" width="10" height="10"></canvas>
+  <div class="menu">
+    <button class="menu-name">Правка</button>
+    <div class="dropdown">
+      <button data-action="undo">Отменить<span class="sc">Ctrl+Z</span></button>
+      <button data-action="redo">Вернуть<span class="sc">Ctrl+Y</span></button>
+      <div class="menu-sep"></div>
+      <button data-action="fill-fg">Заполнить основным цветом</button>
+      <button data-action="fill-bg">Заполнить фоновым цветом</button>
+      <button data-action="clear-selection">Очистить (Delete)</button>
+      <div class="menu-sep"></div>
+      <button data-action="select-all">Выделить всё<span class="sc">Ctrl+A</span></button>
+      <button data-action="deselect">Отменить выделение<span class="sc">Ctrl+D</span></button>
+      <button data-action="invert-selection">Инвертировать выделение</button>
     </div>
-    <div class="drop-hint">
-      <div class="big">Нет изображения</div>
-      <div>Нажмите «📂 Открыть», перетащите файл сюда<br>или вставьте картинку из буфера (Ctrl+V)</div>
-    </div>
-  </main>
+  </div>
 
-  <aside class="panel">
-    <div class="section">
-      <h3>Кисть и ластик</h3>
-      <label>Цвет кисти</label>
-      <input type="color" id="brushColor" value="#ff3b30">
-      <label>Размер <span class="val" id="brushSizeVal">12</span></label>
-      <input type="range" id="brushSize" min="1" max="100" value="12">
+  <div class="menu">
+    <button class="menu-name">Изображение</button>
+    <div class="dropdown">
+      <button data-action="image-size">Размер изображения…</button>
+      <button data-action="canvas-size">Размер холста…</button>
+      <button data-action="crop-to-selection">Обрезать по выделению</button>
+      <div class="menu-sep"></div>
+      <button data-action="rotate-cw">Повернуть холст 90° по часовой</button>
+      <button data-action="rotate-ccw">Повернуть холст 90° против часовой</button>
+      <button data-action="rotate-180">Повернуть холст 180°</button>
+      <button data-action="flip-h">Отразить холст по горизонтали</button>
+      <button data-action="flip-v">Отразить холст по вертикали</button>
     </div>
+  </div>
 
-    <div class="section" id="cropActions">
-      <h3>Кадрирование</h3>
-      <div class="crop-info">Выделено: <b id="cropInfo">—</b></div>
-      <div class="row">
-        <button id="btnCropApply" class="primary">✔ Применить</button>
-        <button id="btnCropCancel">✖ Отменить</button>
-      </div>
+  <div class="menu">
+    <button class="menu-name">Слой</button>
+    <div class="dropdown">
+      <button data-action="layer-new">Новый слой<span class="sc">Ctrl+Shift+N</span></button>
+      <button data-action="layer-duplicate">Дублировать слой<span class="sc">Ctrl+J</span></button>
+      <button data-action="layer-delete">Удалить слой</button>
+      <div class="menu-sep"></div>
+      <button data-action="layer-up">Поднять слой выше</button>
+      <button data-action="layer-down">Опустить слой ниже</button>
+      <button data-action="layer-top">Переместить в самый верх</button>
+      <button data-action="layer-bottom">Переместить в самый низ</button>
+      <div class="menu-sep"></div>
+      <button data-action="layer-merge">Объединить с нижним<span class="sc">Ctrl+E</span></button>
+      <button data-action="layer-flatten">Свести изображение</button>
     </div>
+  </div>
 
-    <div class="section">
-      <h3>Коррекция</h3>
-      <label>Яркость <span class="val" id="v_bright">100</span></label>
-      <input type="range" id="sl_bright" min="0" max="200" value="100">
-      <label>Контраст <span class="val" id="v_contrast">100</span></label>
-      <input type="range" id="sl_contrast" min="0" max="200" value="100">
-      <label>Насыщенность <span class="val" id="v_satur">100</span></label>
-      <input type="range" id="sl_satur" min="0" max="200" value="100">
-      <label>Оттенок <span class="val" id="v_hue">0</span></label>
-      <input type="range" id="sl_hue" min="-180" max="180" value="0">
-      <label>Размытие <span class="val" id="v_blur">0</span></label>
-      <input type="range" id="sl_blur" min="0" max="20" step="0.5" value="0">
-      <label>Ч/Б <span class="val" id="v_gray">0</span></label>
-      <input type="range" id="sl_gray" min="0" max="100" value="0">
-      <label>Сепия <span class="val" id="v_sepia">0</span></label>
-      <input type="range" id="sl_sepia" min="0" max="100" value="0">
-      <div class="row" style="margin-top:10px">
-        <button id="btnBake" class="primary">Применить к фото</button>
-        <button id="btnSlidersReset">Сбросить</button>
-      </div>
+  <div class="menu">
+    <button class="menu-name">Фильтр</button>
+    <div class="dropdown">
+      <div class="menu-header">Коррекция</div>
+      <button data-action="adj-bc">Яркость / Контраст…</button>
+      <button data-action="adj-levels">Уровни…</button>
+      <button data-action="adj-hsl">Цветовой тон / Насыщенность…</button>
+      <button data-action="adj-balance">Баланс цвета…</button>
+      <button data-action="adj-poster">Постеризация…</button>
+      <button data-action="adj-threshold">Порог…</button>
+      <button data-action="adj-invert">Инверсия<span class="sc">Ctrl+I</span></button>
+      <button data-action="adj-gray">Чёрно-белый</button>
+      <button data-action="adj-sepia">Сепия</button>
+      <div class="menu-sep"></div>
+      <div class="menu-header">Эффекты</div>
+      <button data-action="fx-blur">Размытие по Гауссу…</button>
+      <button data-action="fx-sharpen">Резкость</button>
+      <button data-action="fx-emboss">Тиснение</button>
+      <button data-action="fx-edges">Выделение краёв</button>
+      <button data-action="fx-pixelate">Пикселизация…</button>
+      <button data-action="fx-noise">Добавить шум…</button>
+      <button data-action="fx-vignette">Виньетка…</button>
     </div>
+  </div>
 
-    <div class="section">
-      <h3>Пресеты</h3>
-      <div class="presets">
-        <button data-preset="normal">Обычный</button>
-        <button data-preset="bw">Ч/Б</button>
-        <button data-preset="sepia">Сепия</button>
-        <button data-preset="warm">Тёплый</button>
-        <button data-preset="cool">Холодный</button>
-        <button data-preset="invert">Инверсия</button>
-      </div>
+  <div class="menu">
+    <button class="menu-name">Вид</button>
+    <div class="dropdown">
+      <button data-action="zoom-in">Увеличить<span class="sc">Ctrl+=</span></button>
+      <button data-action="zoom-out">Уменьшить<span class="sc">Ctrl+−</span></button>
+      <button data-action="zoom-fit">По размеру окна<span class="sc">Ctrl+0</span></button>
+      <button data-action="zoom-100">Реальный размер<span class="sc">Ctrl+1</span></button>
     </div>
-
-    <div class="section">
-      <h3>Изображение</h3>
-      <div class="row">
-        <button id="btnResetAll" class="danger">Вернуть оригинал</button>
-      </div>
-    </div>
-  </aside>
+  </div>
 </div>
 
-<footer class="statusbar" id="status">Откройте изображение, чтобы начать</footer>
+<!-- ═══ Панель опций инструмента (заполняется из ui.js) ═══ -->
+<div id="optionsbar"></div>
 
-<script>
-'use strict';
-const $ = id => document.getElementById(id);
-const view = $('view'), over = $('over'), wrap = $('wrap'), stage = $('stage');
-const vctx = view.getContext('2d'), octx = over.getContext('2d');
+<!-- ═══ Рабочая область ═══ -->
+<div id="workspace">
+  <div id="toolbar">
+    <button data-tool="move" title="Перемещение (V)">V</button>
+    <button data-tool="marquee-rect" title="Прямоугольное выделение (M)">M</button>
+    <button data-tool="marquee-ellipse" title="Овальное выделение (O)">O</button>
+    <button data-tool="lasso" title="Лассо (L)">L</button>
+    <button data-tool="brush" title="Кисть (B)">B</button>
+    <button data-tool="pencil" title="Карандаш (N)">N</button>
+    <button data-tool="eraser" title="Ластик (E)">E</button>
+    <button data-tool="fill" title="Заливка (G)">G</button>
+    <button data-tool="gradient" title="Градиент (R)">R</button>
+    <button data-tool="text" title="Текст (T)">T</button>
+    <button data-tool="shape" title="Фигуры (U)">U</button>
+    <button data-tool="crop" title="Кадрирование (C)">C</button>
+    <button data-tool="eyedropper" title="Пипетка (I)">I</button>
+    <button data-tool="stamp" title="Штамп-клон (S), Alt+клик — задать источник">S</button>
+    <button data-tool="hand" title="Рука (H)">H</button>
+    <button data-tool="zoom" title="Масштаб (Z)">Z</button>
+  </div>
 
-let baseC = document.createElement('canvas'), bctx = baseC.getContext('2d');
-let strokeC = document.createElement('canvas'), sctx = strokeC.getContext('2d');
+  <div id="canvasarea">
+    <div id="scrollwrap">
+      <div id="docwrap">
+        <canvas id="view"></canvas>
+        <canvas id="overlay"></canvas>
+      </div>
+    </div>
+    <div id="statusbar">
+      <span id="st-zoom">100%</span>
+      <span id="st-size">—</span>
+      <span id="st-sel"></span>
+      <span id="st-hint">Совет: Ctrl+O — открыть изображение</span>
+    </div>
+  </div>
 
-let hasImg = false;
-let tool = 'brush';
-let stroking = false, dragging = false;
-let last = null, cropStart = null, cropRect = null;
-let undoStack = [], redoStack = [];
-let originalURL = null;
-let brushColor = '#ff3b30', brushSize = 12;
+  <div id="rightpanels">
+    <div class="panel" id="colorPanel">
+      <div class="panel-title">Цвет</div>
+      <div class="swatches">
+        <label class="swatch fg" title="Основной цвет"><input type="color" id="fgInput"><span id="fgSwatch"></span></label>
+        <label class="swatch bg" title="Фоновый цвет"><input type="color" id="bgInput"><span id="bgSwatch"></span></label>
+        <div class="swatch-btns">
+          <button id="swapColors" title="Поменять цвета (X)">⇄</button>
+          <button id="resetColors" title="Чёрный/белый (D)">◐</button>
+        </div>
+      </div>
+    </div>
 
-const f = { bright:100, contrast:100, satur:100, hue:0, blur:0, gray:0, sepia:0, invert:0 };
-const DEFAULTS = { bright:100, contrast:100, satur:100, hue:0, blur:0, gray:0, sepia:0, invert:0 };
+    <div class="panel" id="layersPanel">
+      <div class="panel-title">Слои
+        <span class="panel-btns">
+          <button id="btnLayerNew" title="Новый слой">＋</button>
+          <button id="btnLayerDup" title="Дублировать">⧉</button>
+          <button id="btnLayerDel" title="Удалить">🗑</button>
+          <button id="btnLayerUp" title="Выше">▲</button>
+          <button id="btnLayerDown" title="Ниже">▼</button>
+          <button id="btnLayerMerge" title="Объединить с нижним">⇓⇓</button>
+        </span>
+      </div>
+      <div id="layersList"></div>
+      <div class="panel-footer">
+        <select id="blendSelect"></select>
+        <label class="opacity-row">Непрозр.
+          <input type="range" id="layerOpacity" min="0" max="100" value="100">
+          <span id="layerOpacityVal">100</span>
+        </label>
+      </div>
+    </div>
 
-const SLIDERS = [
-  ['bright','sl_bright','v_bright'],
-  ['contrast','sl_contrast','v_contrast'],
-  ['satur','sl_satur','v_satur'],
-  ['hue','sl_hue','v_hue'],
-  ['blur','sl_blur','v_blur'],
-  ['gray','sl_gray','v_gray'],
-  ['sepia','sl_sepia','v_sepia'],
-];
+    <div class="panel" id="historyPanel">
+      <div class="panel-title">История</div>
+      <div id="historyList"></div>
+    </div>
+  </div>
+</div>
 
-const PRESETS = {
-  normal: {},
-  bw:     { bright:105, contrast:120, gray:100 },
-  sepia:  { bright:105, contrast:105, sepia:80 },
-  warm:   { bright:104, contrast:102, satur:115, hue:12, sepia:25 },
-  cool:   { contrast:105, satur:110, hue:-14 },
-  invert: { invert:100 },
-};
+<input type="file" id="fileOpen" accept="image/*" hidden>
+<input type="file" id="filePlace" accept="image/*" hidden>
+<div id="modalroot"></div>
 
-/* ── утилиты ─────────────────────────────────── */
-
-function setStatus(msg){ $('status').textContent = msg; }
-
-function loadImg(src){
-  return new Promise((res, rej) => {
-    const im = new Image();
-    im.onload = () => res(im);
-    im.onerror = () => rej(new Error('load error'));
-    im.src = src;
-  });
-}
-
-function filterString(){
-  return `brightness(${f.bright}%) contrast(${f.contrast}%) saturate(${f.satur}%) `
-       + `hue-rotate(${f.hue}deg) blur(${f.blur}px) grayscale(${f.gray}%) `
-       + `sepia(${f.sepia}%) invert(${f.invert}%)`;
-}
-
-let raf = null;
-function scheduleRender(){
-  if (raf) return;
-  raf = requestAnimationFrame(() => { raf = null; renderView(); });
-}
-
-/* ── базовый холст и рендер ──────────────────── */
-
-function setBase(c){
-  baseC = c;
-  bctx = baseC.getContext('2d');
-  view.width = c.width;  view.height = c.height;
-  over.width = c.width;  over.height = c.height;
-  strokeC.width = c.width; strokeC.height = c.height;
-  hasImg = true;
-  document.body.classList.add('has-img');
-}
-
-function renderView(){
-  if (!hasImg) return;
-  vctx.clearRect(0, 0, view.width, view.height);
-  vctx.save();
-  vctx.filter = filterString();
-  vctx.drawImage(baseC, 0, 0);
-  vctx.restore();
-  if (stroking){
-    if (tool === 'eraser'){
-      vctx.save();
-      vctx.globalCompositeOperation = 'destination-out';
-      vctx.drawImage(strokeC, 0, 0);
-      vctx.restore();
-    } else {
-      vctx.drawImage(strokeC, 0, 0);
-    }
-  }
-}
-
-/* ── история (undo / redo) ───────────────────── */
-
-function updateHistBtns(){
-  $('btnUndo').disabled = !hasImg || !undoStack.length;
-  $('btnRedo').disabled = !hasImg || !redoStack.length;
-}
-
-function pushHistory(){
-  undoStack.push(baseC.toDataURL('image/png'));
-  if (undoStack.length > 20) undoStack.shift();
-  redoStack.length = 0;
-  updateHistBtns();
-}
-
-async function restoreFrom(url){
-  const img = await loadImg(url);
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth; c.height = img.naturalHeight;
-  c.getContext('2d').drawImage(img, 0, 0);
-  setBase(c);
-  renderView();
-}
-
-async function undo(){
-  if (!hasImg || !undoStack.length) return;
-  redoStack.push(baseC.toDataURL('image/png'));
-  await restoreFrom(undoStack.pop());
-  updateHistBtns();
-  setStatus('Действие отменено');
-}
-
-async function redo(){
-  if (!hasImg || !redoStack.length) return;
-  undoStack.push(baseC.toDataURL('image/png'));
-  await restoreFrom(redoStack.pop());
-  updateHistBtns();
-  setStatus('Действие возвращено');
-}
-
-/* ── открытие изображения ────────────────────── */
-
-async function openImage(blob){
-  try{
-    const url = URL.createObjectURL(blob);
-    const img = await loadImg(url);
-    URL.revokeObjectURL(url);
-    let w = img.naturalWidth, h = img.naturalHeight;
-    let scaled = false;
-    const MAX = 4000;
-    if (Math.max(w, h) > MAX){
-      const k = MAX / Math.max(w, h);
-      w = Math.round(w * k); h = Math.round(h * k);
-      scaled = true;
-    }
-    const c = document.createElement('canvas');
-    c.width = w; c.height = h;
-    c.getContext('2d').drawImage(img, 0, 0, w, h);
-    originalURL = c.toDataURL('image/png');
-    undoStack = []; redoStack = [];
-    cropRect = null; renderOver();
-    resetFilters();
-    setBase(c);
-    renderView();
-    updateHistBtns();
-    setStatus(scaled ? `Изображение открыто (уменьшено до ${w}×${h})` : `Изображение открыто ${w}×${h}`);
-  } catch(err){
-    setStatus('Не удалось открыть изображение');
-  }
-}
-
-/* ── инструменты: координаты и рисование ─────── */
-
-function pos(e){
-  const r = view.getBoundingClientRect();
-  return {
-    x: (e.clientX - r.left) * view.width  / r.width,
-    y: (e.clientY - r.top)  * view.height / r.height,
-  };
-}
-
-function clampPos(p){
-  return {
-    x: Math.max(0, Math.min(view.width,  p.x)),
-    y: Math.max(0, Math.min(view.height, p.y)),
-  };
-}
-
-wrap.addEventListener('pointerdown', e => {
-  if (!hasImg) return;
-  e.preventDefault();
-  wrap.setPointerCapture(e.pointerId);
-  const p = pos(e);
-  if (tool === 'crop'){
-    cropStart = p;
-    cropRect = { x:p.x, y:p.y, w:0, h:0 };
-    dragging = true;
-    renderOver(); showCropInfo();
-  } else {
-    stroking = true;
-    sctx.save();
-    sctx.globalCompositeOperation = (tool === 'eraser') ? 'destination-out' : 'source-over';
-    sctx.strokeStyle = sctx.fillStyle = brushColor;
-    sctx.lineWidth = brushSize;
-    sctx.lineCap = 'round'; sctx.lineJoin = 'round';
-    sctx.beginPath();
-    sctx.arc(p.x, p.y, brushSize / 2, 0, Math.PI * 2);
-    sctx.fill();
-    last = p;
-    scheduleRender();
-  }
-});
-
-wrap.addEventListener('pointermove', e => {
-  if (stroking){
-    const p = pos(e);
-    sctx.beginPath();
-    sctx.moveTo(last.x, last.y);
-    sctx.lineTo(p.x, p.y);
-    sctx.stroke();
-    last = p;
-    scheduleRender();
-  } else if (dragging && tool === 'crop'){
-    const p = clampPos(pos(e));
-    cropRect = {
-      x: Math.min(cropStart.x, p.x),
-      y: Math.min(cropStart.y, p.y),
-      w: Math.abs(p.x - cropStart.x),
-      h: Math.abs(p.y - cropStart.y),
-    };
-    renderOver(); showCropInfo();
-  }
-});
-
-function finishPointer(){
-  if (stroking){
-    stroking = false;
-    sctx.restore();
-    pushHistory();
-    if (tool === 'eraser'){
-      bctx.save();
-      bctx.globalCompositeOperation = 'destination-out';
-      bctx.drawImage(strokeC, 0, 0);
-      bctx.restore();
-    } else {
-      bctx.drawImage(strokeC, 0, 0);
-    }
-    sctx.clearRect(0, 0, strokeC.width, strokeC.height);
-    scheduleRender();
-  }
-  if (dragging){
-    dragging = false;
-    if (cropRect && (cropRect.w < 8 || cropRect.h < 8)){
-      cropRect = null;
-      renderOver(); showCropInfo();
-    }
-  }
-}
-wrap.addEventListener('pointerup', finishPointer);
-wrap.addEventListener('pointercancel', finishPointer);
-
-/* ── кадрирование ────────────────────────────── */
-
-function showCropInfo(){
-  $('cropInfo').textContent = cropRect
-    ? `${Math.round(cropRect.w)}×${Math.round(cropRect.h)}`
-    : '—';
-}
-
-function renderOver(){
-  octx.clearRect(0, 0, over.width, over.height);
-  if (!hasImg || tool !== 'crop' || !cropRect) return;
-  const { x, y, w, h } = cropRect;
-  octx.save();
-  octx.fillStyle = 'rgba(0,0,0,.55)';
-  octx.beginPath();
-  octx.rect(0, 0, over.width, over.height);
-  octx.rect(x, y, w, h);
-  octx.fill('evenodd');
-  octx.strokeStyle = '#ffd60a';
-  octx.lineWidth = Math.max(1, over.width / 500);
-  octx.setLineDash([8, 6]);
-  octx.strokeRect(x, y, w, h);
-  octx.restore();
-}
-
-function applyCrop(){
-  if (!hasImg || !cropRect || cropRect.w < 8 || cropRect.h < 8){
-    setStatus('Сначала выделите область кадра (инструмент «Кадр»)');
-    return;
-  }
-  pushHistory();
-  const c = document.createElement('canvas');
-  c.width = Math.round(cropRect.w);
-  c.height = Math.round(cropRect.h);
-  c.getContext('2d').drawImage(baseC, -Math.round(cropRect.x), -Math.round(cropRect.y));
-  cropRect = null;
-  setBase(c);
-  renderView(); renderOver(); showCropInfo();
-  setStatus(`Кадр применён, новый размер ${c.width}×${c.height}`);
-}
-
-function cancelCrop(){
-  cropRect = null;
-  renderOver(); showCropInfo();
-}
-
-/* ── повороты и отражения ────────────────────── */
-
-function rotate90(dir){
-  if (!hasImg) return;
-  pushHistory();
-  const c = document.createElement('canvas');
-  c.width = baseC.height; c.height = baseC.width;
-  const cx = c.getContext('2d');
-  cx.translate(c.width / 2, c.height / 2);
-  cx.rotate(dir * Math.PI / 2);
-  cx.drawImage(baseC, -baseC.width / 2, -baseC.height / 2);
-  setBase(c);
-  renderView();
-  setStatus('Поворот применён');
-}
-
-function flip(axis){
-  if (!hasImg) return;
-  pushHistory();
-  const c = document.createElement('canvas');
-  c.width = baseC.width; c.height = baseC.height;
-  const cx = c.getContext('2d');
-  cx.translate(axis === 'x' ? c.width : 0, axis === 'y' ? c.height : 0);
-  cx.scale(axis === 'x' ? -1 : 1, axis === 'y' ? -1 : 1);
-  cx.drawImage(baseC, 0, 0);
-  setBase(c);
-  renderView();
-  setStatus('Отражение применено');
-}
-
-/* ── фильтры и пресеты ───────────────────────── */
-
-function syncSliders(){
-  for (const [key, slId, valId] of SLIDERS){
-    $(slId).value = f[key];
-    $(valId).textContent = f[key];
-  }
-}
-
-function resetFilters(){
-  Object.assign(f, DEFAULTS);
-  syncSliders();
-  scheduleRender();
-}
-
-for (const [key, slId, valId] of SLIDERS){
-  $(slId).addEventListener('input', e => {
-    f[key] = Number(e.target.value);
-    $(valId).textContent = e.target.value;
-    scheduleRender();
-  });
-}
-
-function bakeFilters(){
-  if (!hasImg) return;
-  const c = document.createElement('canvas');
-  c.width = baseC.width; c.height = baseC.height;
-  const cx = c.getContext('2d');
-  cx.filter = filterString();
-  cx.drawImage(baseC, 0, 0);
-  pushHistory();
-  setBase(c);
-  resetFilters();
-  renderView();
-  setStatus('Коррекция применена к изображению');
-}
-
-document.querySelectorAll('[data-preset]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    Object.assign(f, DEFAULTS, PRESETS[btn.dataset.preset]);
-    syncSliders();
-    scheduleRender();
-    setStatus('Пресет: ' + btn.textContent);
-  });
-});
-
-/* ── сохранение ──────────────────────────────── */
-
-function saveAs(type){
-  if (!hasImg){ setStatus('Сначала откройте изображение'); return; }
-  const c = document.createElement('canvas');
-  c.width = baseC.width; c.height = baseC.height;
-  const cx = c.getContext('2d');
-  if (type === 'image/jpeg'){
-    cx.fillStyle = '#ffffff';
-    cx.fillRect(0, 0, c.width, c.height);
-  }
-  cx.filter = filterString();
-  cx.drawImage(baseC, 0, 0);
-  c.toBlob(blob => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = 'photo.' + (type === 'image/jpeg' ? 'jpg' : 'png');
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-    setStatus('Сохранено: ' + a.download);
-  }, type, 0.92);
-}
-
-/* ── сброс к оригиналу ───────────────────────── */
-
-async function resetAll(){
-  if (!hasImg || !originalURL) return;
-  pushHistory();
-  const img = await loadImg(originalURL);
-  const c = document.createElement('canvas');
-  c.width = img.naturalWidth; c.height = img.naturalHeight;
-  c.getContext('2d').drawImage(img, 0, 0);
-  cropRect = null;
-  resetFilters();
-  setBase(c);
-  renderView(); renderOver();
-  setStatus('Возвращён оригинал');
-}
-
-/* ── события интерфейса ──────────────────────── */
-
-$('btnOpen').addEventListener('click', () => $('fileInput').click());
-$('fileInput').addEventListener('change', e => {
-  const file = e.target.files && e.target.files[0];
-  if (file) openImage(file);
-  e.target.value = '';
-});
-
-$('btnUndo').addEventListener('click', undo);
-$('btnRedo').addEventListener('click', redo);
-$('btnPng').addEventListener('click', () => saveAs('image/png'));
-$('btnJpg').addEventListener('click', () => saveAs('image/jpeg'));
-$('rotL').addEventListener('click', () => rotate90(-1));
-$('rotR').addEventListener('click', () => rotate90(1));
-$('flipH').addEventListener('click', () => flip('x'));
-$('flipV').addEventListener('click', () => flip('y'));
-$('btnCropApply').addEventListener('click', applyCrop);
-$('btnCropCancel').addEventListener('click', cancelCrop);
-$('btnBake').addEventListener('click', bakeFilters);
-$('btnSlidersReset').addEventListener('click', resetFilters);
-$('btnResetAll').addEventListener('click', resetAll);
-
-$('brushColor').addEventListener('input', e => { brushColor = e.target.value; });
-$('brushSize').addEventListener('input', e => {
-  brushSize = Number(e.target.value);
-  $('brushSizeVal').textContent = e.target.value;
-});
-
-document.querySelectorAll('[data-tool]').forEach(btn => {
-  btn.addEventListener('click', () => setTool(btn.dataset.tool));
-});
-
-function setTool(t){
-  tool = t;
-  document.querySelectorAll('[data-tool]').forEach(b =>
-    b.classList.toggle('active', b.dataset.tool === t));
-  document.body.classList.toggle('tool-crop', t === 'crop');
-  if (t !== 'crop') cancelCrop();
-  setStatus('Инструмент: ' + ({ brush:'кисть', eraser:'ластик', crop:'кадр' }[t]));
-}
-
-/* перетаскивание файла на сцену */
-stage.addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drag'); });
-stage.addEventListener('dragleave', () => stage.classList.remove('drag'));
-stage.addEventListener('drop', e => {
-  e.preventDefault();
-  stage.classList.remove('drag');
-  const file = e.dataTransfer.files && e.dataTransfer.files[0];
-  if (file && file.type.startsWith('image/')) openImage(file);
-});
-
-/* вставка из буфера обмена */
-window.addEventListener('paste', e => {
-  const items = e.clipboardData && e.clipboardData.items;
-  if (!items) return;
-  for (const it of items){
-    if (it.type && it.type.startsWith('image/')){
-      openImage(it.getAsFile());
-      break;
-    }
-  }
-});
-
-/* горячие клавиши */
-window.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ' && !e.shiftKey){ e.preventDefault(); undo(); }
-  else if ((e.ctrlKey || e.metaKey) && (e.code === 'KeyY' || (e.shiftKey && e.code === 'KeyZ'))){ e.preventDefault(); redo(); }
-  else if (e.key === 'Enter' && tool === 'crop'){ applyCrop(); }
-  else if (e.key === 'Escape' && tool === 'crop'){ cancelCrop(); }
-});
-
-/* ── инициализация ───────────────────────────── */
-syncSliders();
-updateHistBtns();
-</script>
+<script src="state.js"></script>
+<script src="filters.js"></script>
+<script src="tools.js"></script>
+<script src="ui.js"></script>
+<script src="main.js"></script>
 </body>
 </html>
