@@ -18,9 +18,11 @@
       <button data-action="new">Новый документ…<span class="sc">Ctrl+N</span></button>
       <button data-action="open">Открыть изображение…<span class="sc">Ctrl+O</span></button>
       <button data-action="place">Поместить изображение как слой…</button>
+      <button data-action="project-open">Открыть проект (слои, маски)…</button>
       <div class="menu-sep"></div>
       <button data-action="export-png">Сохранить как PNG</button>
       <button data-action="export-jpg">Сохранить как JPG</button>
+      <button data-action="project-save">Сохранить проект (слои, маски, коррекции)…</button>
     </div>
   </div>
 
@@ -38,6 +40,7 @@
       <button data-action="select-all">Выделить всё<span class="sc">Ctrl+A</span></button>
       <button data-action="deselect">Отменить выделение<span class="sc">Ctrl+D</span></button>
       <button data-action="invert-selection">Инвертировать выделение</button>
+      <button data-action="select-color-range">Цветовой диапазон…</button>
     </div>
   </div>
 
@@ -64,6 +67,11 @@
       <button data-action="layer-delete">Удалить слой</button>
       <button data-action="layer-style">Стиль слоя (тень, обводка)…</button>
       <button data-action="layer-edit-text">Изменить текст слоя…</button>
+      <button data-action="layer-adj-new">Новый корректирующий слой…</button>
+      <div class="menu-sep"></div>
+      <button data-action="layer-mask-add">Маска слоя: показать всё</button>
+      <button data-action="layer-mask-from-sel">Маска слоя: из выделения</button>
+      <button data-action="layer-mask-delete">Удалить маску слоя</button>
       <div class="menu-sep"></div>
       <button data-action="layer-up">Поднять слой выше</button>
       <button data-action="layer-down">Опустить слой ниже</button>
@@ -143,7 +151,8 @@
     <button data-tool="dodgeburn" title="Осветлитель/Затемнитель (W)">W</button>
     <button data-tool="smudge" title="Палец (F)">F</button>
     <button data-tool="blurbrush" title="Размытие/Резкость кистью (K)">K</button>
-    <button data-tool="lasso-poly" title="Многоугольное лассо (P), Enter — замкнуть">P</button>
+    <button data-tool="lasso-poly" title="Многоугольное лассо (Q), Enter — замкнуть">Q</button>
+    <button data-tool="pen" title="Перо: контуры и кривые Безье (P), Enter — замкнуть">P</button>
     <button data-tool="redeye" title="Устранение красных глаз (A)">A</button>
     <button data-tool="hand" title="Рука (H)">H</button>
     <button data-tool="zoom" title="Масштаб (Z)">Z</button>
@@ -182,6 +191,7 @@
         <span class="panel-btns">
           <button id="btnLayerNew" title="Новый слой">＋</button>
           <button id="btnLayerDup" title="Дублировать">⧉</button>
+          <button id="btnLayerMask" title="Добавить маску слоя">▣</button>
           <button id="btnLayerDel" title="Удалить">🗑</button>
           <button id="btnLayerUp" title="Выше">▲</button>
           <button id="btnLayerDown" title="Ниже">▼</button>
@@ -214,6 +224,7 @@
 
 <input type="file" id="fileOpen" accept="image/*" hidden>
 <input type="file" id="filePlace" accept="image/*" hidden>
+<input type="file" id="fileProject" accept=".json,application/json" hidden>
 <div id="modalroot"></div>
 
 <script src="state.js"></script>

@@ -129,6 +129,13 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
 .layer-row canvas{width:26px; height:20px; background:#111 conic-gradient(#3a3b44 0 25%,#26272e 0 50%) 0 0/10px 10px; border:1px solid var(--border); border-radius:2px}
 .layer-row .lname{flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px}
 .layer-row .tbadge{color:var(--accent2); font-weight:800}
+.layer-row .abadge{color:#39c46f; font-weight:800}
+.layer-row .maskchip{
+  flex:none; cursor:pointer; font-size:13px; padding:2px 5px; border-radius:4px;
+  color:var(--muted); border:1px solid transparent;
+}
+.layer-row .maskchip:hover{color:var(--text); border-color:var(--border)}
+.layer-row .maskchip.on{color:#ffd60a; border-color:#ffd60a; background:#ffd60a1a}
 .layer-row input.rename{flex:1; min-width:0}
 
 /* история */

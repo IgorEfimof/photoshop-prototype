@@ -352,6 +352,121 @@ function fxWind(dir, strength){
   });
 }
 
+/* ── реестр коррекций v3.0 ──
+   Общий для обычных фильтров-коррекций и корректирующих слоёв.
+   def.map(params) возвращает попиксельную функцию (r,g,b) → [r,g,b]. */
+const ADJUSTMENTS = {
+  'bc': {
+    name: 'Яркость/Контраст',
+    fields: [
+      { key: 'bright', label: 'Яркость', type: 'range', min: -100, max: 100, value: 30 },
+      { key: 'contrast', label: 'Контраст', type: 'range', min: -100, max: 100, value: 20 },
+    ],
+    map: (p) => {
+      const add = p.bright * 2.55;
+      const c = p.contrast * 2.55;
+      const k = (259 * (c + 255)) / (255 * (259 - c));
+      return (r, g, b) => [(r - 128) * k + 128 + add, (g - 128) * k + 128 + add, (b - 128) * k + 128 + add];
+    },
+  },
+  'levels': {
+    name: 'Уровни',
+    fields: [
+      { key: 'black', label: 'Чёрная точка', type: 'range', min: 0, max: 254, value: 0 },
+      { key: 'white', label: 'Белая точка', type: 'range', min: 1, max: 255, value: 255 },
+      { key: 'gamma', label: 'Гамма ×10 (10 = ×1.0)', type: 'range', min: 1, max: 30, value: 10 },
+    ],
+    map: (p) => {
+      const ib = p.black;
+      const iw = p.white <= p.black ? p.black + 1 : p.white;
+      const ig = 1 / (p.gamma / 10);
+      return (r, g, b) => {
+        const f = (v) => v <= ib ? 0 : v >= iw ? 255 : Math.pow((v - ib) / (iw - ib), ig) * 255;
+        return [f(r), f(g), f(b)];
+      };
+    },
+  },
+  'hsl': {
+    name: 'Тон/Насыщенность',
+    fields: [
+      { key: 'hue', label: 'Цветовой тон', type: 'range', min: -180, max: 180, value: 0 },
+      { key: 'sat', label: 'Насыщенность', type: 'range', min: -100, max: 100, value: 0 },
+      { key: 'light', label: 'Яркость', type: 'range', min: -100, max: 100, value: 0 },
+    ],
+    map: (p) => (r, g, b) => {
+      const [h, s, l] = rgbToHsl(r, g, b);
+      return hslToRgb(h + p.hue, clamp(s + p.sat / 100, 0, 1), clamp(l + p.light / 100, 0, 1));
+    },
+  },
+  'balance': {
+    name: 'Баланс цвета',
+    fields: [
+      { key: 'r', label: 'Красный', type: 'range', min: -100, max: 100, value: 0 },
+      { key: 'g', label: 'Зелёный', type: 'range', min: -100, max: 100, value: 0 },
+      { key: 'b', label: 'Синий', type: 'range', min: -100, max: 100, value: 0 },
+    ],
+    map: (p) => (r, g, b) => [r + p.r, g + p.g, b + p.b],
+  },
+  'poster': {
+    name: 'Постеризация',
+    fields: [{ key: 'n', label: 'Количество уровней', type: 'range', min: 2, max: 16, value: 4 }],
+    map: (p) => {
+      const q = 255 / (p.n - 1);
+      return (r, g, b) => [Math.round(Math.round(r / q) * q), Math.round(Math.round(g / q) * q), Math.round(Math.round(b / q) * q)];
+    },
+  },
+  'threshold': {
+    name: 'Порог',
+    fields: [{ key: 't', label: 'Уровень порога', type: 'range', min: 1, max: 254, value: 128 }],
+    map: (p) => (r, g, b) => {
+      const v = (0.299 * r + 0.587 * g + 0.114 * b) >= p.t ? 255 : 0;
+      return [v, v, v];
+    },
+  },
+  'invert': {
+    name: 'Инверсия',
+    fields: [],
+    map: () => (r, g, b) => [255 - r, 255 - g, 255 - b],
+  },
+  'gray': {
+    name: 'Чёрно-белый',
+    fields: [],
+    map: () => (r, g, b) => {
+      const v = 0.299 * r + 0.587 * g + 0.114 * b;
+      return [v, v, v];
+    },
+  },
+  'sepia': {
+    name: 'Сепия',
+    fields: [],
+    map: () => (r, g, b) => [
+      Math.min(255, 0.393 * r + 0.769 * g + 0.189 * b),
+      Math.min(255, 0.349 * r + 0.686 * g + 0.168 * b),
+      Math.min(255, 0.272 * r + 0.534 * g + 0.131 * b),
+    ],
+  },
+};
+
+/* применяет коррекцию к канвасу (экран или слой), strength 0..1 — сила */
+function applyAdjustmentToCanvas(canvas, adj, strength){
+  if (!adj || !ADJUSTMENTS[adj.type]) return;
+  const fn = ADJUSTMENTS[adj.type].map(adj.params || {});
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  if (w < 1 || h < 1) return;
+  const id = ctx.getImageData(0, 0, w, h);
+  const d = id.data;
+  const k = clamp(strength === undefined ? 1 : strength, 0, 1);
+  for (let i = 0; i < d.length; i += 4){
+    if (d[i + 3] === 0) continue;
+    const v = fn(d[i], d[i + 1], d[i + 2]);
+    d[i] = clamp(Math.round(d[i] + (v[0] - d[i]) * k), 0, 255);
+    d[i + 1] = clamp(Math.round(d[i + 1] + (v[1] - d[i + 1]) * k), 0, 255);
+    d[i + 2] = clamp(Math.round(d[i + 2] + (v[2] - d[i + 2]) * k), 0, 255);
+  }
+  ctx.putImageData(id, 0, 0);
+}
+
 /* ── диалоги фильтров: {title, fields, run} ──
    поле: {key, label, type:'range'|'number'|'textarea'|'select'|'checkbox'|'text',
           min, max, step, value, options:[['value','label']]} */

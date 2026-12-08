@@ -189,6 +189,8 @@ function setToolOptions(t){
       optRange('optBlurSize', 'Размер', 5, 300, App.brush.size);
   } else if (t === 'lasso-poly'){
     html = optHint('Клик — поставить точку. Клик рядом с первой точкой, повторный клик или Enter — замкнуть. Esc — отмена.');
+  } else if (t === 'pen'){
+    html = optHint('Клик — опорная точка (угол). Зажать и потянуть — исходящая ручка кривой Безье. Клик у первой точки или Enter — замкнуть контур, Esc — отмена.');
   } else if (t === 'redeye'){
     html = optHint('Клик по зрачку с красным оттенком — область радиусом 24 px нейтрализуется.');
   } else if (t === 'transform'){
@@ -296,19 +298,31 @@ function refreshLayers(){
   list.innerHTML = '';
   for (let i = d.layers.length - 1; i >= 0; i--){
     const l = d.layers[i];
+    const isAdj = l.kind === 'adjustment';
     const isText = l.meta && l.meta.kind === 'text';
     const row = document.createElement('div');
     row.className = 'layer-row' + (i === d.active ? ' active' : '');
     row.innerHTML =
       '<span class="eye ' + (l.visible ? '' : 'off') + '" title="Показать/скрыть">👁</span>' +
       '<canvas width="52" height="40"></canvas>' +
-      '<span class="lname" title="' + (isText ? 'Двойной клик — изменить текст' : 'Двойной клик — переименовать') + '">' +
+      '<span class="lname" title="' +
+      (isAdj ? 'Двойной клик — параметры коррекции' : isText ? 'Двойной клик — изменить текст' : 'Двойной клик — переименовать') +
+      '">' +
+      (isAdj ? '<b class="abadge" title="Корректирующий слой">A&nbsp;</b>' : '') +
       (isText ? '<b class="tbadge" title="Редактируемый текст">T&nbsp;</b>' : '') +
-      escapeHtml(l.name) + '</span>';
+      escapeHtml(l.name) + '</span>' +
+      (l.mask ? '<span class="maskchip' + (l.editMask ? ' on' : '') +
+        '" title="Клик — рисовать по маске (кисть открывает, ластик скрывает)">▣</span>' : '');
     const thumb = row.querySelector('canvas');
     const tc = thumb.getContext('2d');
     const k = Math.min(52 / d.width, 40 / d.height);
-    tc.drawImage(l.canvas, (52 - d.width * k) / 2, (40 - d.height * k) / 2, d.width * k, d.height * k);
+    if (isAdj){
+      tc.fillStyle = '#39c46f';
+      tc.font = 'bold 20px Arial';
+      tc.fillText('◐', 18, 27);
+    } else {
+      tc.drawImage(l.canvas, (52 - d.width * k) / 2, (40 - d.height * k) / 2, d.width * k, d.height * k);
+    }
     row.querySelector('.eye').addEventListener('click', (e) => {
       e.stopPropagation();
       l.visible = !l.visible;
@@ -322,8 +336,20 @@ function refreshLayers(){
     });
     row.querySelector('.lname').addEventListener('dblclick', (e) => {
       e.stopPropagation();
-      if (isText) openTextDialog(null, l.meta);
+      if (isAdj) openAdjParamsDialog(l.adj.type, l);
+      else if (isText) openTextDialog(null, l.meta);
       else renameLayerInline(row, l);
+    });
+    const chip = row.querySelector('.maskchip');
+    if (chip) chip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      App.doc.active = i;
+      l.editMask = !l.editMask;
+      setTool('brush');
+      refreshLayers();
+      setStatus(l.editMask
+        ? 'Рисование по маске слоя «' + l.name + '»: кисть открывает, ластик скрывает'
+        : 'Рисование по маске выключено — снова редактируется содержимое');
     });
     list.appendChild(row);
   }
@@ -392,9 +418,200 @@ function openLayerStyleDialog(){
   });
 }
 
+/* ── перо: действие с замкнутым контуром ── */
+function openPenDialog(path, pts){
+  openDialog({
+    title: 'Контур замкнут (' + pts.length + ' точек) — что сделать?',
+    fields: [
+      { key: 'action', label: 'Действие', type: 'select', value: 'sel',
+        options: [['sel', 'Образовать выделенную область'],
+                  ['fill', 'Залить контур основным цветом'],
+                  ['stroke', 'Обвести контур кистью']] },
+      { key: 'width', label: 'Толщина обводки, px', type: 'number', min: 1, max: 60, value: App.brush.size },
+    ],
+    onOK: (v) => {
+      if (v.action === 'sel'){
+        makeSelection(path);
+        setStatus('Из контура пера создано выделение');
+      } else if (v.action === 'fill'){
+        const d = App.doc;
+        const temp = mkCanvas(d.width, d.height);
+        const tc = temp.getContext('2d');
+        tc.fillStyle = App.fg;
+        tc.fill(path);
+        maskTemp(temp);
+        activeLayer().canvas.getContext('2d').drawImage(temp, 0, 0);
+        pushHistory('Заливка контура');
+        if (typeof refreshThumbs === 'function') refreshThumbs();
+        requestRender();
+        setStatus('Контур залит основным цветом');
+      } else {
+        App.brush.size = clamp(v.width, 1, 300);
+        beginStroke('Обводка контура', 'over', App.brush.opacity / 100);
+        const samples = penSamplePoints(pts, 24);
+        stampPoint({ x: pts[0].ax, y: pts[0].ay });
+        let prev = { x: pts[0].ax, y: pts[0].ay };
+        for (const s of samples){
+          strokeLine(prev, s);
+          prev = s;
+        }
+        endStroke();
+        setStatus('Контур обведён кистью, толщина ' + App.brush.size + ' px');
+      }
+    },
+  });
+}
+
+/* ── корректирующие слои ── */
+function openAdjustmentLayerDialog(){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  const opts = Object.entries(ADJUSTMENTS).map(([k, def]) => [k, def.name]);
+  openDialog({
+    title: 'Новый корректирующий слой (действует на всё под ним, исходник не меняется)',
+    fields: [{ key: 'type', label: 'Тип коррекции', type: 'select', value: 'bc', options: opts }],
+    onOK: (v) => openAdjParamsDialog(v.type, null),
+  });
+}
+
+function openAdjParamsDialog(type, layer){
+  const def = ADJUSTMENTS[type];
+  if (!def){ setStatus('Неизвестный тип коррекции'); return; }
+  const params = layer && layer.adj ? layer.adj.params : {};
+  const fields = def.fields.map(f => Object.assign({}, f,
+    { value: params[f.key] !== undefined ? params[f.key] : f.value }));
+  openDialog({
+    title: (layer ? 'Изменение коррекции «' : 'Параметры корректирующего слоя «') + def.name + '»',
+    fields: fields.length ? fields : [{ key: 'info', label: 'У этой коррекции нет настроек', type: 'text', value: '' }],
+    onOK: (v) => {
+      const p = {};
+      for (const f of def.fields) p[f.key] = v[f.key];
+      if (layer){
+        layer.adj = { type, params: p };
+        pushHistory('Изменение коррекции');
+        requestRender();
+        setStatus('Коррекция «' + def.name + '» обновлена');
+      } else {
+        addAdjustmentLayer(type, p);
+        setStatus('Корректирующий слой «' + def.name + '» добавлен над активным');
+      }
+    },
+  });
+}
+
+/* ── выделение по цветовому диапазону ── */
+function openColorRangeDialog(){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  openDialog({
+    title: 'Цветовой диапазон (выделить похожие цвета)',
+    fields: [
+      { key: 'color', label: 'Цвет образца', type: 'color', value: App.fg },
+      { key: 'tol', label: 'Допуск', type: 'range', min: 5, max: 150, value: 40 },
+    ],
+    onOK: (v) => {
+      const d = App.doc;
+      const flat = getFlattened();
+      const s = flat.getContext('2d').getImageData(0, 0, d.width, d.height).data;
+      const tr = parseInt(v.color.slice(1, 3), 16);
+      const tg = parseInt(v.color.slice(3, 5), 16);
+      const tb = parseInt(v.color.slice(5, 7), 16);
+      const tolD = v.tol * 2.55;
+      const mask = mkCanvas(d.width, d.height);
+      const mc = mask.getContext('2d');
+      const out = mc.createImageData(d.width, d.height);
+      const o = out.data;
+      let n = 0;
+      for (let i = 0; i < s.length; i += 4){
+        if (s[i + 3] < 8) continue;
+        const dist = Math.hypot(s[i] - tr, s[i + 1] - tg, s[i + 2] - tb);
+        if (dist <= tolD){
+          o[i] = 255; o[i + 1] = 255; o[i + 2] = 255;
+          o[i + 3] = Math.round(255 * clamp(1 - dist / tolD, 0, 1));
+          n++;
+        }
+      }
+      mc.putImageData(out, 0, 0);
+      if (!n){ setStatus('Ни один пиксель не похож на образец — увеличьте допуск'); return; }
+      makeSelectionFromMask(mask, 'Цветовой диапазон: выделено ' + n + ' пикс. (граница не отображается)');
+    },
+  });
+}
+
+/* ── проект: сохранение и открытие (JSON со всеми слоями) ── */
+function buildProjectJSON(){
+  const d = App.doc;
+  return JSON.stringify({
+    app: 'photoshop-prototype', version: 3,
+    w: d.width, h: d.height, active: d.active,
+    guides: App.guides, fg: App.fg, bg: App.bg,
+    layers: d.layers.map(l => ({
+      id: l.id, name: l.name, visible: l.visible, opacity: l.opacity,
+      blend: l.blend, x: l.x, y: l.y, kind: l.kind || 'pixel',
+      adj: l.adj || null, style: l.style, meta: l.meta,
+      maskOn: !!l.maskOn,
+      maskData: l.mask ? l.mask.toDataURL('image/png') : null,
+      data: l.canvas.toDataURL('image/png'),
+    })),
+  });
+}
+
+function saveProject(){
+  if (!App.doc){ setStatus('Нет документа'); return; }
+  const blob = new Blob([buildProjectJSON()], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'project.photoshop.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  setStatus('Проект сохранён: project.photoshop.json (слоёв: ' + App.doc.layers.length + ')');
+}
+
+async function openProjectJSON(text){
+  let obj;
+  try { obj = JSON.parse(text); } catch (err){ setStatus('Файл проекта повреждён (не JSON)'); return; }
+  if (!obj || obj.app !== 'photoshop-prototype' || !Array.isArray(obj.layers)){
+    setStatus('Это не файл проекта ФотоШоп-прототипа'); return;
+  }
+  const layers = [];
+  for (const s of obj.layers){
+    const img = await loadImg(s.data);
+    const l = newLayer(s.name);
+    l.id = s.id;
+    l.visible = s.visible; l.opacity = s.opacity;
+    l.blend = s.blend; l.x = s.x || 0; l.y = s.y || 0;
+    l.style = s.style || defaultLayerStyle();
+    l.meta = s.meta || null;
+    l.kind = s.kind || 'pixel';
+    l.adj = s.adj || null;
+    l.canvas = mkCanvas(obj.w, obj.h);
+    l.canvas.getContext('2d').drawImage(img, 0, 0);
+    if (s.maskData){
+      const mimg = await loadImg(s.maskData);
+      l.mask = mkCanvas(obj.w, obj.h);
+      l.mask.getContext('2d').drawImage(mimg, 0, 0);
+      l.maskOn = s.maskOn !== false;
+    }
+    layers.push(l);
+  }
+  LAYER_ID = Math.max.apply(null, layers.map(l => l.id)) + 1;
+  App.doc = { width: obj.w, height: obj.h, layers, active: clamp(obj.active || 0, 0, layers.length - 1) };
+  App.guides = Array.isArray(obj.guides) ? obj.guides : [];
+  if (obj.fg) App.fg = obj.fg;
+  if (obj.bg) App.bg = obj.bg;
+  App.selection = null;
+  App.transform = null;
+  App.history = []; App.historyIndex = -1;
+  pushHistory('Открыт проект');
+  syncDocSize();
+  updateSwatches();
+  updateSelStatus();
+  refreshAllUI();
+  zoomFit();
+  requestRender(); requestOverlay();
+  setStatus('Проект открыт: ' + obj.w + '×' + obj.h + ', слоёв: ' + layers.length);
+}
+
 /* ── гистограмма ── */
-let histTimer = null;
-function updateHistogramSoon(){
+let histTimer = null;function updateHistogramSoon(){
   if (histTimer) clearTimeout(histTimer);
   histTimer = setTimeout(renderHistogram, 250);
 }
@@ -494,6 +711,8 @@ function initUI(){
   document.getElementById('btnLayerUp').addEventListener('click', () => dispatchAction('layer-up'));
   document.getElementById('btnLayerDown').addEventListener('click', () => dispatchAction('layer-down'));
   document.getElementById('btnLayerMerge').addEventListener('click', () => dispatchAction('layer-merge'));
+  const bm = document.getElementById('btnLayerMask');
+  if (bm) bm.addEventListener('click', () => dispatchAction('layer-mask-add'));
 
   /* цвет */
   document.getElementById('fgInput').addEventListener('input', (e) => {

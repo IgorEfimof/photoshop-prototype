@@ -115,6 +115,59 @@ function drawOverlay(){
     c.setLineDash([]);
   }
 
+  /* перо: контур, якоря, ручки, черновой сегмент */
+  if (penPts && penPts.length){
+    c.strokeStyle = '#4fd1ff';
+    c.lineWidth = lw;
+    c.stroke(penBuildPath(penPts));
+    if (App.mouseDoc && App.tool === 'pen'){
+      const lastA = penPts[penPts.length - 1];
+      c.setLineDash([4 / z, 3 / z]);
+      c.beginPath();
+      c.moveTo(lastA.ax, lastA.ay);
+      c.lineTo(App.mouseDoc.x, App.mouseDoc.y);
+      c.stroke();
+      c.setLineDash([]);
+    }
+    for (let pi = 0; pi < penPts.length; pi++){
+      const pt = penPts[pi];
+      if (pt.hx !== null){
+        c.strokeStyle = '#8a8b94';
+        c.beginPath();
+        c.moveTo(pt.ax + pt.hx, pt.ay + pt.hy);
+        c.lineTo(pt.ax, pt.ay);
+        c.lineTo(pt.ax - pt.hx, pt.ay - pt.hy);
+        c.stroke();
+        c.fillStyle = '#ffffff';
+        c.beginPath();
+        c.arc(pt.ax + pt.hx, pt.ay + pt.hy, 3 / z, 0, Math.PI * 2);
+        c.fill();
+      }
+      c.fillStyle = pi === 0 ? '#4fd1ff' : '#ffffff';
+      c.strokeStyle = '#000000';
+      c.beginPath();
+      c.rect(pt.ax - 3.5 / z, pt.ay - 3.5 / z, 7 / z, 7 / z);
+      c.fill();
+      c.stroke();
+    }
+  }
+  if (penDrag){
+    c.strokeStyle = '#8a8b94';
+    c.lineWidth = lw;
+    c.beginPath();
+    c.moveTo(penDrag.ax + penDrag.hx, penDrag.ay + penDrag.hy);
+    c.lineTo(penDrag.ax, penDrag.ay);
+    c.lineTo(penDrag.ax - penDrag.hx, penDrag.ay - penDrag.hy);
+    c.stroke();
+    c.fillStyle = '#ffd60a';
+    c.beginPath();
+    c.arc(penDrag.ax + penDrag.hx, penDrag.ay + penDrag.hy, 3 / z, 0, Math.PI * 2);
+    c.fill();
+    c.beginPath();
+    c.arc(penDrag.ax - penDrag.hx, penDrag.ay - penDrag.hy, 3 / z, 0, Math.PI * 2);
+    c.fill();
+  }
+
   /* направляющие */
   for (const g of App.guides){
     c.strokeStyle = '#00c8ff';
@@ -208,7 +261,7 @@ function loop(){
     composite();
   }
   if (App.needsOverlay || App.selection || marqueeDraft || lassoPts || polyPts ||
-      cropRect || guideDrag || App.transform){
+      penPts || penDrag || cropRect || guideDrag || App.transform){
     App.needsOverlay = false;
     overlayTick = (overlayTick + 1) % 60000;
     drawOverlay();
@@ -362,6 +415,18 @@ function registerActions(){
       if (l && l.meta && l.meta.kind === 'text') openTextDialog(null, l.meta);
       else setStatus('Активный слой — не текстовый (создайте текст инструментом T)');
     },
+    'layer-adj-new': () => openAdjustmentLayerDialog(),
+    'layer-mask-add': () => { if (App.doc) addLayerMask(false); },
+    'layer-mask-from-sel': () => {
+      if (!App.selection){ setStatus('Сначала выделите область — иначе маска будет «показать всё»'); return; }
+      addLayerMask(true);
+    },
+    'layer-mask-delete': () => deleteLayerMask(),
+
+    /* выделение по цвету и проект */
+    'select-color-range': () => openColorRangeDialog(),
+    'project-save': () => saveProject(),
+    'project-open': () => document.getElementById('fileProject').click(),
 
     /* трансформация и вид */
     'transform-start': () => { if (App.doc) startTransform(); },
@@ -407,8 +472,8 @@ const TOOL_KEYS = {
   KeyV: 'move', KeyM: 'marquee-rect', KeyO: 'marquee-ellipse', KeyL: 'lasso',
   KeyB: 'brush', KeyN: 'pencil', KeyE: 'eraser', KeyG: 'fill', KeyR: 'gradient',
   KeyT: 'text', KeyU: 'shape', KeyC: 'crop', KeyI: 'eyedropper', KeyS: 'stamp',
-  KeyW: 'dodgeburn', KeyF: 'smudge', KeyK: 'blurbrush', KeyP: 'lasso-poly',
-  KeyA: 'redeye', KeyH: 'hand', KeyZ: 'zoom',
+  KeyW: 'dodgeburn', KeyF: 'smudge', KeyK: 'blurbrush', KeyQ: 'lasso-poly',
+  KeyP: 'pen', KeyA: 'redeye', KeyH: 'hand', KeyZ: 'zoom',
 };
 
 function initKeyboard(){
@@ -441,12 +506,14 @@ function initKeyboard(){
     if (e.key === 'Delete' || e.key === 'Backspace'){ e.preventDefault(); dispatchAction('clear-selection'); return; }
     if (e.key === 'Enter'){
       if (App.transform){ e.preventDefault(); applyTransform(); return; }
+      if (penPts){ e.preventDefault(); penFinish(); return; }
       if (polyPts){ e.preventDefault(); closePolyLasso(); return; }
       if (cropRect){ e.preventDefault(); applyCropTool(); return; }
       return;
     }
     if (e.key === 'Escape'){
       if (App.transform) cancelTransform();
+      else if (penPts) penCancel();
       else if (polyPts) cancelPolyLasso();
       else {
         cancelCropTool();
@@ -482,6 +549,15 @@ function initFiles(){
   document.getElementById('filePlace').addEventListener('change', (e) => {
     const f = e.target.files && e.target.files[0];
     if (f) placeImageAsLayer(f);
+    e.target.value = '';
+  });
+  const fp = document.getElementById('fileProject');
+  if (fp) fp.addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f){
+      setStatus('Открываю проект…');
+      f.text().then(openProjectJSON);
+    }
     e.target.value = '';
   });
 }

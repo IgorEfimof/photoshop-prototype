@@ -16,6 +16,8 @@ let stampSrc = null, stampSnapshot = null, stampStart = null;
 let smudgeLast = null;        // позиция «пальца» на предыдущем шаге
 let guideDrag = null;         // создание направляющей из линейки
 let transformDrag = null;     // взаимодействие с рамкой трансформации
+let penPts = null;            // перо: опорные точки [{ax,ay,hx,hy}] (hx=null — угол)
+let penDrag = null;           // перетаскивание ручки Безье
 
 /* ── координаты документа ── */
 function docPos(e){
@@ -50,7 +52,9 @@ function clearStroke(){
 
 function endStroke(){
   const l = activeLayer();
-  const lc = l.canvas.getContext('2d');
+  /* рисование по маске слоя, если она активирована чипом ▣ */
+  const onMask = !!(l.mask && l.editMask);
+  const lc = onMask ? l.mask.getContext('2d') : l.canvas.getContext('2d');
   lc.save();
   lc.globalAlpha = App.strokeOpacity;
   if (App.strokeMode === 'erase'){
@@ -60,7 +64,7 @@ function endStroke(){
     lc.drawImage(App.strokeColored, 0, 0);
   }
   lc.restore();
-  pushHistory(App.strokeName || 'Штрих');
+  pushHistory((onMask ? 'Маска: ' : '') + (App.strokeName || 'Штрих'));
   clearStroke();
   if (typeof refreshThumbs === 'function') refreshThumbs();
   requestRender();
@@ -393,6 +397,114 @@ function cancelPolyLasso(){
   requestOverlay();
 }
 
+/* ── перо: контуры с кривыми Безье ──
+   Клик — опорная точка-угол; зажать и потянуть — исходящая ручка
+   (входящая ручка следующего сегмента зеркальна). */
+function penDown(p){
+  if (!penPts) penPts = [];
+  if (penPts.length >= 2){
+    const f = penPts[0];
+    if (Math.hypot(p.x - f.ax, p.y - f.ay) * App.zoom < 10){
+      penFinish();
+      return;
+    }
+  }
+  penDrag = { ax: p.x, ay: p.y, hx: 0, hy: 0, moved: false };
+  requestOverlay();
+}
+
+function penMove(p){
+  if (!penDrag) return;
+  penDrag.hx = p.x - penDrag.ax;
+  penDrag.hy = p.y - penDrag.ay;
+  penDrag.moved = Math.hypot(penDrag.hx, penDrag.hy) * App.zoom > 4;
+  requestOverlay();
+}
+
+function penUp(){
+  if (!penDrag) return;
+  penPts.push(penDrag.moved
+    ? { ax: penDrag.ax, ay: penDrag.ay, hx: penDrag.hx, hy: penDrag.hy }
+    : { ax: penDrag.ax, ay: penDrag.ay, hx: null, hy: null });
+  penDrag = null;
+  requestOverlay();
+}
+
+function penBuildPath(pts){
+  const path = new Path2D();
+  path.moveTo(pts[0].ax, pts[0].ay);
+  for (let i = 1; i < pts.length; i++){
+    const a = pts[i - 1], b = pts[i];
+    if (a.hx !== null && b.hx !== null){
+      path.bezierCurveTo(a.ax + a.hx, a.ay + a.hy, b.ax - b.hx, b.ay - b.hy, b.ax, b.ay);
+    } else if (a.hx !== null){
+      path.quadraticCurveTo(a.ax + a.hx, a.ay + a.hy, b.ax, b.ay);
+    } else if (b.hx !== null){
+      path.quadraticCurveTo(b.ax - b.hx, b.ay - b.hy, b.ax, b.ay);
+    } else {
+      path.lineTo(b.ax, b.ay);
+    }
+  }
+  return path;
+}
+
+/* выборка точек вдоль контура — для обводки кистью */
+function penSamplePoints(pts, per){
+  const out = [];
+  const bez = (p0, p1, p2, p3, t) => {
+    const u = 1 - t;
+    return {
+      x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+      y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
+    };
+  };
+  for (let i = 1; i < pts.length; i++){
+    const a = pts[i - 1], b = pts[i];
+    const A = { x: a.ax, y: a.ay }, B = { x: b.ax, y: b.ay };
+    if (a.hx !== null && b.hx !== null){
+      const c1 = { x: a.ax + a.hx, y: a.ay + a.hy }, c2 = { x: b.ax - b.hx, y: b.ay - b.hy };
+      for (let s = 1; s <= per; s++) out.push(bez(A, c1, c2, B, s / per));
+    } else if (a.hx !== null){
+      const c1 = { x: a.ax + a.hx, y: a.ay + a.hy };
+      for (let s = 1; s <= per; s++){
+        const t = s / per, u = 1 - t;
+        out.push({ x: u * u * A.x + 2 * u * t * c1.x + t * t * B.x, y: u * u * A.y + 2 * u * t * c1.y + t * t * B.y });
+      }
+    } else if (b.hx !== null){
+      const c2 = { x: b.ax - b.hx, y: b.ay - b.hy };
+      for (let s = 1; s <= per; s++){
+        const t = s / per, u = 1 - t;
+        out.push({ x: u * u * A.x + 2 * u * t * c2.x + t * t * B.x, y: u * u * A.y + 2 * u * t * c2.y + t * t * B.y });
+      }
+    } else {
+      out.push(B);
+    }
+  }
+  return out;
+}
+
+function penFinish(){
+  if (penPts && penPts.length >= 2){
+    const pts = penPts;
+    const path = penBuildPath(pts);
+    path.closePath();
+    penPts = null;
+    penDrag = null;
+    if (typeof openPenDialog === 'function') openPenDialog(path, pts);
+  } else {
+    penPts = null;
+    penDrag = null;
+    setStatus('Для контура нужно минимум 2 точки');
+  }
+  requestOverlay();
+}
+
+function penCancel(){
+  penPts = null;
+  penDrag = null;
+  requestOverlay();
+}
+
 /* ── свободная трансформация ── */
 function transformHandles(){
   const t = App.transform;
@@ -623,6 +735,15 @@ function onPointerDown(e){
     return;
   }
 
+  /* в режиме рисования по маске работают только альфа-инструменты */
+  const _al = activeLayer();
+  if (_al.mask && _al.editMask &&
+      ['dodgeburn', 'smudge', 'blurbrush', 'redeye', 'move', 'text', 'crop', 'pen'].includes(t)){
+    setStatus('Слой в режиме рисования по маске: работают кисть, ластик, штамп, заливка, градиент и фигуры. Снимите чип ▣, чтобы вернуться к содержимому');
+    ptr.down = false;
+    return;
+  }
+
   if (t === 'brush' || t === 'pencil'){
     beginStroke(t === 'brush' ? 'Кисть' : 'Карандаш', 'over', App.brush.opacity / 100);
     stampPoint(p);
@@ -645,6 +766,8 @@ function onPointerDown(e){
   } else if (t === 'lasso-poly'){
     ptr.down = false;
     polyLassoAddPoint(p);
+  } else if (t === 'pen'){
+    penDown(p);
   } else if (t === 'stamp'){
     if (p.alt){
       stampSrc = { x: p.x, y: p.y };
@@ -714,10 +837,15 @@ function onPointerMove(e){
   }
   if (!ptr.down){
     if (t === 'lasso-poly' && polyPts && polyPts.length){ requestOverlay(); }
+    if (t === 'pen' && penPts && penPts.length){ requestOverlay(); }
     return;
   }
   if (App.transform){
     transformMove(p);
+    return;
+  }
+  if (t === 'pen'){
+    penMove(p);
     return;
   }
   if (t === 'brush' || t === 'pencil' || t === 'eraser'){
@@ -806,6 +934,8 @@ function onPointerUp(e){
 
   if (t === 'brush' || t === 'pencil' || t === 'eraser' || t === 'stamp'){
     endStroke();
+  } else if (t === 'pen'){
+    penUp();
   } else if (t === 'dodgeburn'){
     pushHistory(App.dodge.mode === 'dodge' ? 'Осветление' : 'Затемнение');
     if (typeof refreshThumbs === 'function') refreshThumbs();
