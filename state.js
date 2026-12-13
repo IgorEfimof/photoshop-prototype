@@ -312,6 +312,12 @@ async function restoreLayer(s, w, h){
     l.canvas = null;
     l.children = [];
     for (const cs of (s.children || [])) l.children.push(await restoreLayer(cs, w, h));
+    if (s.maskData){
+      const mimg = await loadImg(s.maskData);
+      l.mask = mkCanvas(w, h);
+      l.mask.getContext('2d').drawImage(mimg, 0, 0);
+      l.maskOn = s.maskOn !== false;
+    }
     return l;
   }
   const img = await loadImg(s.data);
@@ -454,6 +460,11 @@ function renderLayersTo(ctx, list){
       const tmp = mkCanvas(d.width, d.height);
       const tc = tmp.getContext('2d');
       renderLayersTo(tc, l.children);
+      if (l.mask && l.maskOn){
+        tc.globalCompositeOperation = 'destination-in';
+        tc.drawImage(l.mask, 0, 0);
+        tc.globalCompositeOperation = 'source-over';
+      }
       ctx.save();
       ctx.globalAlpha = l.opacity / 100;
       ctx.globalCompositeOperation = blendCanvas(l.blend);
