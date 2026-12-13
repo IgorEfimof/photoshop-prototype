@@ -1042,8 +1042,12 @@ function loadImg(src){
 
 async function openImageAsDoc(blob, title){
   const url = URL.createObjectURL(blob);
-  const img = await loadImg(url);
-  URL.revokeObjectURL(url);
+  let img;
+  try {
+    img = await loadImg(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
   let w = img.naturalWidth, h = img.naturalHeight;
   if (Math.max(w, h) > MAX_DIM){
     const k = MAX_DIM / Math.max(w, h);
@@ -1061,8 +1065,12 @@ async function placeImageAsLayer(blob){
   const d = App.doc;
   if (!d) return;
   const url = URL.createObjectURL(blob);
-  const img = await loadImg(url);
-  URL.revokeObjectURL(url);
+  let img;
+  try {
+    img = await loadImg(url);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
   let w = img.naturalWidth, h = img.naturalHeight;
   if (Math.max(w, h) > Math.max(d.width, d.height)){
     const k = Math.max(d.width, d.height) / Math.max(w, h);
