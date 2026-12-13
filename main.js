@@ -797,7 +797,8 @@ function setupFeedbackButtonPosition(){
     startX=event.clientX;startY=event.clientY;
     const rect=vfWallTrigger.getBoundingClientRect();
     originX=rect.left;originY=rect.top;moved=false;
-    event.preventDefault();
+    // Не отменяем pointerdown: iOS Safari может из-за этого подавить
+    // последующий обычный click по кнопке.
   });
   window.addEventListener("pointermove",event=>{
     if(pointerId===null||event.pointerId!==pointerId)return;
