@@ -775,56 +775,55 @@ const VF_WALL_POSITION_KEY="photoshopPrototype.feedbackButtonPosition.v1";
 let vfWallSuppressClick=false;
 function setupFeedbackButtonPosition(){
   if(!vfWallTrigger)return;
-  let saved=null;
-  try{saved=JSON.parse(localStorage.getItem(VF_WALL_POSITION_KEY)||"null");}catch(_){}
-  if(saved&&Number.isFinite(saved.x)&&Number.isFinite(saved.y)){
-    vfWallTrigger.style.left=Math.max(0,Math.min(saved.x,window.innerWidth-vfWallTrigger.offsetWidth))+"px";
-    vfWallTrigger.style.top=Math.max(0,Math.min(saved.y,window.innerHeight-vfWallTrigger.offsetHeight))+"px";
+  const clamp=(value,max)=>Math.max(0,Math.min(value,Math.max(0,max)));
+  const applyPosition=(x,y)=>{
+    const left=clamp(x,window.innerWidth-vfWallTrigger.offsetWidth);
+    const top=clamp(y,window.innerHeight-vfWallTrigger.offsetHeight);
+    vfWallTrigger.style.left=left+"px";
+    vfWallTrigger.style.top=top+"px";
     vfWallTrigger.style.right="auto";
     vfWallTrigger.style.bottom="auto";
-  }
+    return {x:left,y:top};
+  };
+  let saved=null;
+  try{saved=JSON.parse(localStorage.getItem(VF_WALL_POSITION_KEY)||"null");}catch(_){}
+  if(saved&&Number.isFinite(saved.x)&&Number.isFinite(saved.y))applyPosition(saved.x,saved.y);
+
   let pointerId=null,startX=0,startY=0,originX=0,originY=0,moved=false;
-  const clamp=(value,max)=>Math.max(0,Math.min(value,Math.max(0,max)));
   vfWallTrigger.addEventListener("pointerdown",event=>{
     if(event.pointerType==="mouse"&&event.button!==0)return;
     pointerId=event.pointerId;
-    const rect=vfWallTrigger.getBoundingClientRect();
     startX=event.clientX;startY=event.clientY;
+    const rect=vfWallTrigger.getBoundingClientRect();
     originX=rect.left;originY=rect.top;moved=false;
-    try{vfWallTrigger.setPointerCapture(pointerId);}catch(_){}
-  });
-  vfWallTrigger.addEventListener("pointermove",event=>{
-    if(pointerId===null||event.pointerId!==pointerId)return;
-    const dx=event.clientX-startX,dy=event.clientY-startY;
-    if(!moved&&Math.hypot(dx,dy)<5)return;
-    moved=true;
-    vfWallTrigger.classList.add("is-dragging");
-    const x=clamp(originX+dx,window.innerWidth-vfWallTrigger.offsetWidth);
-    const y=clamp(originY+dy,window.innerHeight-vfWallTrigger.offsetHeight);
-    vfWallTrigger.style.left=x+"px";vfWallTrigger.style.top=y+"px";
-    vfWallTrigger.style.right="auto";vfWallTrigger.style.bottom="auto";
     event.preventDefault();
   });
+  window.addEventListener("pointermove",event=>{
+    if(pointerId===null||event.pointerId!==pointerId)return;
+    const dx=event.clientX-startX,dy=event.clientY-startY;
+    if(!moved&&Math.hypot(dx,dy)<4)return;
+    moved=true;
+    vfWallTrigger.classList.add("is-dragging");
+    applyPosition(originX+dx,originY+dy);
+    event.preventDefault();
+  },{passive:false});
   const finish=event=>{
     if(pointerId===null||event.pointerId!==pointerId)return;
     if(moved){
       const rect=vfWallTrigger.getBoundingClientRect();
       try{localStorage.setItem(VF_WALL_POSITION_KEY,JSON.stringify({x:rect.left,y:rect.top}));}catch(_){}
       vfWallSuppressClick=true;
-      setTimeout(()=>{vfWallSuppressClick=false;},0);
     }
     pointerId=null;
     vfWallTrigger.classList.remove("is-dragging");
   };
-  vfWallTrigger.addEventListener("pointerup",finish);
-  vfWallTrigger.addEventListener("pointercancel",finish);
+  window.addEventListener("pointerup",finish);
+  window.addEventListener("pointercancel",finish);
   window.addEventListener("resize",()=>{
     if(!vfWallTrigger.style.left)return;
     const rect=vfWallTrigger.getBoundingClientRect();
-    const x=clamp(rect.left,window.innerWidth-vfWallTrigger.offsetWidth);
-    const y=clamp(rect.top,window.innerHeight-vfWallTrigger.offsetHeight);
-    vfWallTrigger.style.left=x+"px";vfWallTrigger.style.top=y+"px";
-    try{localStorage.setItem(VF_WALL_POSITION_KEY,JSON.stringify({x,y}));}catch(_){}
+    const pos=applyPosition(rect.left,rect.top);
+    try{localStorage.setItem(VF_WALL_POSITION_KEY,JSON.stringify(pos));}catch(_){}
   });
 }
 if(vfWallTrigger){
