@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#17191f">
+<meta name="description" content="ФотоШоп — многослойный графический редактор в браузере. Рисуйте, работайте со слоями, масками, текстом и фильтрами.">
+<title>ФотоШоп — графический редактор</title>
+<style>
+:root{color-scheme:dark;--bg:#17191f;--panel:#22252d;--line:#363b48;--text:#f2f4f8;--muted:#a5adbd;--blue:#6ca4ff;--cyan:#5ee3e0}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 75% 5%,#263b5b 0,transparent 38%),var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+a{color:inherit}
+.wrap{width:min(1120px,calc(100% - 40px));margin:auto}
+header{height:76px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #ffffff12}
+.brand{font-size:20px;font-weight:800;letter-spacing:-.04em}.brand span{color:var(--blue);font-size:12px;letter-spacing:.08em;margin-left:8px}
+.toplink{color:var(--muted);text-decoration:none;font-size:14px}
+.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:52px;align-items:center;padding:76px 0 64px}
+.eyebrow{display:inline-flex;align-items:center;gap:8px;color:var(--cyan);font-size:12px;font-weight:800;letter-spacing:.13em;text-transform:uppercase}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--cyan);box-shadow:0 0 14px var(--cyan)}
+h1{font-size:clamp(38px,5vw,62px);line-height:1.04;letter-spacing:-.055em;margin:18px 0}
+.lead{font-size:18px;color:var(--muted);max-width:520px}
+.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:9px;text-decoration:none;font-weight:750;transition:transform .18s,filter .18s}
+.btn:hover{transform:translateY(-2px);filter:brightness(1.08)}
+.primary{background:linear-gradient(135deg,#4389f5,#5969df);box-shadow:0 10px 28px #386fe455;color:white}
+.secondary{border:1px solid var(--line);background:#ffffff08;color:var(--text)}
+.note{margin-top:16px;color:#8993a5;font-size:12px}
+.mock{padding:12px;border:1px solid #ffffff20;border-radius:16px;background:#11141bd9;box-shadow:0 30px 90px #0008;transform:perspective(1200px) rotateY(-5deg) rotateX(2deg)}
+.appbar{height:28px;display:flex;align-items:center;gap:6px;padding:0 5px 9px;border-bottom:1px solid #ffffff14}
+.appbar i{width:7px;height:7px;border-radius:50%;background:#687080}
+.appbar b{font-size:10px;color:#aab4c7;margin-left:8px}
+.workspace{display:grid;grid-template-columns:28px 1fr 104px;gap:8px;padding-top:10px;min-height:250px}
+.tools{display:flex;flex-direction:column;gap:7px}.tools span{height:20px;border:1px solid #ffffff18;border-radius:4px;background:#303642}
+.canvas{display:grid;place-items:center;min-height:250px;background:repeating-conic-gradient(#292d36 0 25%,#20242c 0 50%) 0 0/18px 18px;border-radius:5px;overflow:hidden}
+.art{width:78%;aspect-ratio:4/3;position:relative;overflow:hidden;border-radius:3px;background:linear-gradient(145deg,#172e55,#4588a8 52%,#e0b17d)}
+.art:before{content:"";position:absolute;width:58%;height:90%;left:21%;bottom:-27%;border-radius:50% 50% 10% 10%;background:linear-gradient(120deg,#172437,#4b6172 55%,#111b29);transform:rotate(-8deg)}
+.art:after{content:"";position:absolute;width:48%;height:40%;left:26%;top:10%;border-radius:50%;background:linear-gradient(140deg,#ffe2b7,#b96e5c 65%,#513c46);box-shadow:0 0 45px #f4c38b66}
+.layers{display:flex;flex-direction:column;gap:7px}.layers b{font-size:9px;color:#aeb8c9;padding-bottom:3px;border-bottom:1px solid #ffffff18}.layers span{height:27px;border:1px solid #ffffff16;border-radius:4px;background:linear-gradient(90deg,#37465f,#272c36)}
+.features{padding:30px 0 82px}.section-title{font-size:26px;letter-spacing:-.03em;margin:0 0 22px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.card{padding:22px;border:1px solid var(--line);border-radius:12px;background:linear-gradient(145deg,#252a34,#1e222a)}
+.icon{width:36px;height:36px;display:grid;place-items:center;border-radius:9px;background:#477fd326;color:var(--cyan);font-size:18px}
+.card h3{margin:14px 0 6px;font-size:16px}.card p{margin:0;color:var(--muted);font-size:14px}
+footer{border-top:1px solid #ffffff14;padding:24px 0;color:#8993a5;font-size:12px}
+@media(max-width:780px){.hero{grid-template-columns:1fr;gap:34px;padding:52px 0}.mock{transform:none}.cards{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.wrap{width:min(100% - 28px,1120px)}header{height:64px}.toplink{font-size:12px}.hero{padding:42px 0}.lead{font-size:16px}.workspace{grid-template-columns:22px 1fr 76px;min-height:190px}.canvas{min-height:190px}.features{padding-bottom:54px}.cards{grid-template-columns:1fr}.btn{width:100%}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <div class="brand">Ps <span>ФОТОШОП · ПРОТОТИП</span></div>
+  <a class="toplink" href="./index.html">Открыть редактор ↗</a>
+</header>
+<main>
+  <section class="hero wrap">
+    <div>
+      <div class="eyebrow"><span class="dot"></span> Графический редактор в браузере</div>
+      <h1>Создавайте.<br>Редактируйте.<br><span style="color:var(--blue)">Сохраняйте.</span></h1>
+      <p class="lead">Многослойный редактор изображений с инструментами рисования, масками, текстом, фильтрами и корректировками. Работайте прямо в браузере — без установки программ.</p>
+      <div class="actions">
+        <a class="btn primary" href="./index.html">Открыть редактор <span aria-hidden="true">&nbsp;→</span></a>
+        <a class="btn secondary" href="https://github.com/IgorEfimof/photoshop-prototype">Исходный код</a>
+      </div>
+      <p class="note">Изображения обрабатываются локально в браузере. Без загрузки на сервер.</p>
+    </div>
+    <div class="mock" aria-label="Иллюстрация интерфейса редактора">
+      <div class="appbar"><i></i><i></i><i></i><b>ФотоШоп — рабочее пространство</b></div>
+      <div class="workspace">
+        <div class="tools"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="canvas"><div class="art"></div></div>
+        <div class="layers"><b>СЛОИ</b><span></span><span></span><span></span><span></span><b>ИСТОРИЯ</b><span></span><span></span></div>
+      </div>
+    </div>
+  </section>
+  <section class="features wrap">
+    <h2 class="section-title">Инструменты для творческой работы</h2>
+    <div class="cards">
+      <article class="card"><div class="icon">▧</div><h3>Слои и маски</h3><p>Группы, прозрачность, режимы наложения и маски для гибкого монтажа.</p></article>
+      <article class="card"><div class="icon">✎</div><h3>Рисование и текст</h3><p>Кисть, ластик, фигуры, перо, редактируемые текстовые слои и типографика.</p></article>
+      <article class="card"><div class="icon">◈</div><h3>Фильтры и коррекция</h3><p>Кривые, уровни, цветовые настройки, размытие, резкость и художественные эффекты.</p></article>
+      <article class="card"><div class="icon">⌁</div><h3>Неразрушающая работа</h3><p>Корректирующие слои и смарт-объекты со стеком фильтров.</p></article>
+      <article class="card"><div class="icon">⇧</div><h3>Форматы и проекты</h3><p>Экспорт PNG, JPG и сведённого PSD. Проекты со слоями сохраняются в JSON.</p></article>
+      <article class="card"><div class="icon">▣</div><h3>Работа без установки</h3><p>Откройте редактор в браузере на компьютере или мобильном устройстве.</p></article>
+    </div>
+  </section>
+</main>
+<footer><div class="wrap">ФотоШоп — браузерный графический редактор, прототип v5.0. <a href="./index.html">Перейти к работе →</a></div></footer>
+</body>
+</html>
