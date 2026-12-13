@@ -773,6 +773,7 @@ let vfWallLoading = false;
 function openFeedbackWall(){
   const modal=document.getElementById("feedbackWallModal");
   if(!modal)return;
+  modal.hidden=false;
   modal.classList.add("open");
   loadFeedbackWall();
   if(vfWallRefreshTimer!==null)clearInterval(vfWallRefreshTimer);
@@ -783,7 +784,7 @@ function openFeedbackWall(){
 }
 function closeFeedbackWall(){
   const modal=document.getElementById("feedbackWallModal");
-  if(modal)modal.classList.remove("open");
+  if(modal){modal.classList.remove("open");modal.hidden=true;}
   stopFeedbackWallRefresh();
 }
 function stopFeedbackWallRefresh(){
