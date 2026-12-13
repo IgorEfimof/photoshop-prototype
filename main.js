@@ -761,3 +761,119 @@ function init(){
 }
 
 init();
+
+
+/* ── VibeFeedback: публичная лента обратной связи ── */
+const VF_WALL_API = "https://vibefeedback-api.rromanov2023.workers.dev";
+const VF_WALL_PROJECT_ID = "g3beb9zQNe6FvMYfB4r5t9Dv";
+const VF_WALL_TYPES = {idea:"Идея / улучшение",bug:"Ошибка",question:"Вопрос",praise:"Похвала"};
+let vfWallRefreshTimer = null;
+let vfWallLoading = false;
+
+function openFeedbackWall(){
+  const modal=document.getElementById("feedbackWallModal");
+  if(!modal)return;
+  modal.classList.add("open");
+  loadFeedbackWall();
+  if(vfWallRefreshTimer!==null)clearInterval(vfWallRefreshTimer);
+  vfWallRefreshTimer=setInterval(()=>{
+    if(modal.classList.contains("open"))loadFeedbackWall();
+    else stopFeedbackWallRefresh();
+  },30000);
+}
+function closeFeedbackWall(){
+  const modal=document.getElementById("feedbackWallModal");
+  if(modal)modal.classList.remove("open");
+  stopFeedbackWallRefresh();
+}
+function stopFeedbackWallRefresh(){
+  if(vfWallRefreshTimer!==null){clearInterval(vfWallRefreshTimer);vfWallRefreshTimer=null;}
+}
+function vfWallDate(value){
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?"":date.toLocaleString("ru-RU",{dateStyle:"medium",timeStyle:"short"});
+}
+function vfWallNode(tag,className,value){
+  const node=document.createElement(tag);
+  if(className)node.className=className;
+  if(value!==undefined)node.textContent=value;
+  return node;
+}
+function renderFeedbackWall(items){
+  const list=document.getElementById("vfWallList");
+  if(!list)return;
+  list.replaceChildren();
+  if(!items.length){
+    list.appendChild(vfWallNode("p","vf-empty","Пока нет сообщений. Станьте первым, кто предложит улучшение!"));
+    return;
+  }
+  items.forEach(item=>{
+    const card=vfWallNode("article","vf-post");
+    const head=vfWallNode("div","vf-post-head");
+    head.appendChild(vfWallNode("span","vf-kind",VF_WALL_TYPES[item.type]||"Сообщение"));
+    head.appendChild(vfWallNode("time","vf-date",vfWallDate(item.created_at)));
+    card.appendChild(head);
+    card.appendChild(vfWallNode("p","vf-post-text",item.text||""));
+    if(Array.isArray(item.replies)&&item.replies.length){
+      const replies=vfWallNode("div","vf-replies");
+      item.replies.forEach(reply=>{
+        const entry=vfWallNode("div","vf-reply");
+        entry.appendChild(vfWallNode("strong","",reply.author||"Команда"));
+        entry.appendChild(vfWallNode("span","",reply.message||""));
+        replies.appendChild(entry);
+      });
+      card.appendChild(replies);
+    }
+    list.appendChild(card);
+  });
+}
+async function loadFeedbackWall(){
+  if(vfWallLoading)return;
+  vfWallLoading=true;
+  const status=document.getElementById("vfWallStatus");
+  if(status)status.textContent="Загружаем обсуждение…";
+  try{
+    const response=await fetch(VF_WALL_API+"/api/public/projects/"+encodeURIComponent(VF_WALL_PROJECT_ID)+"/feed",{method:"GET",cache:"no-store"});
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok)throw new Error(result.error||"Не удалось загрузить ленту");
+    renderFeedbackWall(Array.isArray(result.items)?result.items:[]);
+    if(status)status.textContent=result.items&&result.items.length?"Публичная лента пользователей Photoshop Prototype":"";
+  }catch(error){
+    if(status)status.textContent="Не удалось подключиться к ленте. Попробуйте обновить её позже.";
+    console.error("VibeFeedback feed:",error);
+  }finally{vfWallLoading=false;}
+}
+const vfWallForm=document.getElementById("vfWallForm");
+if(vfWallForm)vfWallForm.addEventListener("submit",async event=>{
+  event.preventDefault();
+  const button=document.getElementById("vfWallSubmit");
+  const message=document.getElementById("vfWallText");
+  const email=document.getElementById("vfWallEmail");
+  const status=document.getElementById("vfWallStatus");
+  const text=message.value.trim();
+  if(text.length<3){message.focus();return;}
+  button.disabled=true;
+  button.textContent="Публикуем…";
+  try{
+    const response=await fetch(VF_WALL_API+"/api/public/projects/"+encodeURIComponent(VF_WALL_PROJECT_ID)+"/feed",{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({type:document.getElementById("vfWallType").value,text,email:email.value.trim(),page:location.pathname})
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok||!result.ok)throw new Error(result.error||"Не удалось опубликовать сообщение");
+    message.value="";
+    email.value="";
+    if(status)status.textContent="Сообщение опубликовано. Спасибо за предложение!";
+    await loadFeedbackWall();
+    if(status)status.textContent="Сообщение опубликовано. Спасибо за предложение!";
+  }catch(error){
+    if(status)status.textContent=error.message||"Ошибка отправки сообщения";
+  }finally{
+    button.disabled=false;
+    button.textContent="Опубликовать сообщение";
+  }
+});
+document.addEventListener("keydown",event=>{
+  if(event.key==="Escape")closeFeedbackWall();
+});
