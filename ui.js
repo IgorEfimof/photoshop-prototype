@@ -919,6 +919,12 @@ async function openProjectLayer(s, w, h){
     l.canvas = null;
     l.children = [];
     for (const cs of (s.children || [])) l.children.push(await openProjectLayer(cs, w, h));
+    if (s.maskData){
+      const mimg = await loadImg(s.maskData);
+      l.mask = mkCanvas(w, h);
+      l.mask.getContext('2d').drawImage(mimg, 0, 0);
+      l.maskOn = s.maskOn !== false;
+    }
     return l;
   }
   const img = await loadImg(s.data);
