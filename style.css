@@ -221,3 +221,15 @@ body.screen-2 #scrollwrap{background:#000}
   #layersList,#historyList{max-height:120px}
   body.screen-1 #workspace{grid-template-columns:36px 1fr}
 }
+
+@media (max-width:600px){
+  #menubar{gap:1px; padding:4px 5px}
+  .logo{margin-right:4px}
+  .menu-name{padding:5px 7px}
+  .dropdown{min-width:min(260px, calc(100vw - 52px))}
+  #optionsbar{gap:8px; padding:5px 8px}
+  #statusbar{gap:8px; padding:4px 8px}
+  #rightpanels{max-height:190px; overscroll-behavior-x:contain}
+  .panel{min-width:190px}
+  #scrollwrap{overscroll-behavior:contain}
+}
