@@ -236,8 +236,9 @@ body.screen-2 #scrollwrap{background:#000}
 
 
 /* VibeFeedback — форма обратной связи */
-.vf-feedback-trigger{margin-left:auto;background:#315f9f;border-color:#477fc7;color:#fff;font-weight:650;padding:5px 10px}
+.vf-feedback-trigger{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:450;background:#315f9f;border-color:#477fc7;color:#fff;font-weight:700;padding:10px 14px;box-shadow:0 4px 16px #0009;border-radius:22px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .vf-feedback-trigger:hover{background:#3d75bb;border-color:#75a7e8}
+.vf-feedback-trigger:active{background:#477fc7;transform:translateY(1px)}
 .vf-modal-back{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.72);backdrop-filter:blur(4px)}
 .vf-modal-back.open{display:flex}
 .vf-modal{width:min(720px,96vw);max-height:92dvh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 18px 60px #000b;overflow:hidden}
@@ -263,7 +264,7 @@ body.screen-2 #scrollwrap{background:#000}
 .vf-form textarea{min-height:90px;resize:vertical}
 .vf-submit{background:var(--accent);border-color:var(--accent);color:white;padding:9px 14px;font-weight:700}
 .vf-submit:disabled{opacity:.55;cursor:wait}
-@media(max-width:600px){.vf-feedback-trigger{padding:5px 7px;font-size:11px}.vf-modal-back{padding:8px}.vf-modal{max-height:96dvh}.vf-modal-head{padding:11px}.vf-modal-head h2{font-size:13px}.vf-modal-body{padding:11px}}
+@media(max-width:600px){.vf-feedback-trigger{right:12px;bottom:calc(12px + env(safe-area-inset-bottom));padding:10px 13px;font-size:12px}.vf-modal-back{padding:8px}.vf-modal{max-height:96dvh}.vf-modal-head{padding:11px}.vf-modal-head h2{font-size:13px}.vf-modal-body{padding:11px}}
 
 /* Ensure the feedback dialog never occupies the editor layout while closed. */
 .vf-modal-back[hidden]{display:none!important}
