@@ -4,6 +4,8 @@
 
 # ФотоШоп — графический редактор в браузере
 
+[🌐 Личное портфолио разработчика — все проекты в одном месте](https://igorefimof.github.io/portfolio_for_jobs/)
+
 **Рисуйте. Редактируйте. Создавайте свои изображения.**
 
 [Открыть редактор](https://igorefimof.github.io/photoshop-prototype/) · [Промо-страница](https://igorefimof.github.io/photoshop-prototype/promo.html) · [Исходный код](https://github.com/IgorEfimof/photoshop-prototype)
