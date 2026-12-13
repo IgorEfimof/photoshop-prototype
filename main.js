@@ -770,6 +770,9 @@ const VF_WALL_TYPES = {idea:"Идея / улучшение",bug:"Ошибка",q
 let vfWallRefreshTimer = null;
 let vfWallLoading = false;
 
+const vfWallTrigger=document.getElementById("btnFeedbackWall");
+if(vfWallTrigger)vfWallTrigger.addEventListener("click",openFeedbackWall);
+
 function openFeedbackWall(){
   const modal=document.getElementById("feedbackWallModal");
   if(!modal)return;
