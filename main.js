@@ -359,57 +359,60 @@ function exportPSD(){
   const d = App.doc;
   if (!d){ setStatus('Нет документа'); return; }
   setStatus('Готовлю PSD…');
-  const flat = getFlattened();
-  const img = flat.getContext('2d').getImageData(0, 0, d.width, d.height).data;
-  const w = d.width, h = d.height;
-  const planes = [
-    new Uint8Array(w * h), new Uint8Array(w * h),
-    new Uint8Array(w * h), new Uint8Array(w * h),
-  ];
-  for (let i = 0, p = 0; i < img.length; i += 4, p++){
-    planes[0][p] = img[i];
-    planes[1][p] = img[i + 1];
-    planes[2][p] = img[i + 2];
-    planes[3][p] = img[i + 3];
-  }
-  const bytes = [];
-  const u16 = (v) => { bytes.push((v >> 8) & 255, v & 255); };
-  const u32 = (v) => { bytes.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); };
-  bytes.push(0x38, 0x42, 0x50, 0x53);      // '8BPS'
-  u16(1);                                   // версия
-  for (let i = 0; i < 6; i++) bytes.push(0);
-  u16(4);                                   // каналы (R, G, B, A)
-  u32(h); u32(w);
-  u16(8);                                   // глубина
-  u16(3);                                   // режим: RGB
-  u32(0);                                   // секция цветового режима
-  u32(0);                                   // ресурсы изображения
-  u32(0);                                   // слои и маски (экспорт сплющенный)
-  u16(1);                                   // сжатие: RLE
-  /* формат PSD/Pillow: одна общая таблица счётчиков всех строк всех
-     плоскостей, затем сжатые данные всех плоскостей (порядок R,G,B,A) */
-  const packed = planes.map(plane => {
-    const rows = [];
-    for (let y = 0; y < h; y++){
-      rows.push(packBits(plane.subarray(y * w, (y + 1) * w)));
+  try {
+    const flat = getFlattened();
+    const img = flat.getContext('2d').getImageData(0, 0, d.width, d.height).data;
+    const w = d.width, h = d.height;
+    const channelCount = 4;
+    const rowLengths = new Uint8Array(channelCount * h * 2);
+    const getPackedRow = (channel, y) => {
+      const row = new Uint8Array(w);
+      for (let x = 0, p = (y * w) * 4 + channel; x < w; x++, p += 4) row[x] = img[p];
+      return packBits(row);
+    };
+
+    // Сначала считаем длины строк: PSD хранит общую таблицу до RLE-данных.
+    let lengthOffset = 0;
+    for (let channel = 0; channel < channelCount; channel++){
+      for (let y = 0; y < h; y++){
+        const packed = getPackedRow(channel, y);
+        if (packed.length > 65535) throw new Error('Строка изображения слишком велика для PSD RLE.');
+        rowLengths[lengthOffset++] = (packed.length >> 8) & 255;
+        rowLengths[lengthOffset++] = packed.length & 255;
+      }
     }
-    return rows;
-  });
-  for (const rows of packed){
-    for (const rle of rows) u16(rle.length);
-  }
-  for (const rows of packed){
-    for (const rle of rows){
-      for (let k = 0; k < rle.length; k++) bytes.push(rle[k]);
+
+    const headerBytes = [];
+    const u16 = (v) => { headerBytes.push((v >> 8) & 255, v & 255); };
+    const u32 = (v) => { headerBytes.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255); };
+    headerBytes.push(0x38, 0x42, 0x50, 0x53); // '8BPS'
+    u16(1);
+    for (let i = 0; i < 6; i++) headerBytes.push(0);
+    u16(channelCount);
+    u32(h); u32(w);
+    u16(8);
+    u16(3); // RGB
+    u32(0); // цветовой режим
+    u32(0); // ресурсы изображения
+    u32(0); // слои и маски: сведённый экспорт
+    u16(1); // PackBits RLE
+
+    // Blob собирается из небольших строковых блоков, а не одного гигантского массива.
+    const parts = [new Uint8Array(headerBytes), rowLengths];
+    for (let channel = 0; channel < channelCount; channel++){
+      for (let y = 0; y < h; y++) parts.push(getPackedRow(channel, y));
     }
+    const blob = new Blob(parts, { type: 'image/vnd.adobe.photoshop' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'photo.psd';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    setStatus('Сохранено: photo.psd (' + w + '×' + h + ', RLE, сплющенное)');
+  } catch (err) {
+    setStatus('Не удалось создать PSD: ' + (err && err.message ? err.message : 'недостаточно памяти'));
   }
-  const blob = new Blob([new Uint8Array(bytes)], { type: 'image/vnd.adobe.photoshop' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'photo.psd';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-  setStatus('Сохранено: photo.psd (' + w + '×' + h + ', RLE, сплющенное)');
 }
 
 /* ── узоры v5.0 ── */
