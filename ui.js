@@ -941,15 +941,22 @@ async function openProjectLayer(s, w, h){
   return l;
 }
 
+function countProjectLayers(list){
+  return list.reduce((count, layer) => count + 1 + (
+    layer.kind === 'group' && layer.children && !layer.collapsed
+      ? countProjectLayers(layer.children) : 0
+  ), 0);
+}
+
 async function openProjectJSON(text){
   let obj;
   try { obj = JSON.parse(text); } catch (err){ setStatus('Файл проекта повреждён (не JSON)'); return; }
-  if (!obj || obj.app !== 'photoshop-prototype' || !Array.isArray(obj.layers)){
-    setStatus('Это не файл проекта ФотоШоп-прототипа'); return;
+  if (!obj || obj.app !== 'photoshop-prototype' || !Array.isArray(obj.layers) || !obj.layers.length){
+    setStatus('Это не файл проекта ФотоШоп-прототипа или в нём нет слоёв'); return;
   }
   const layers = [];
   for (const s of obj.layers) layers.push(await openProjectLayer(s, obj.w, obj.h));
-  const flatCount = getFlatLayers().length;
+  const flatCount = countProjectLayers(layers);
   LAYER_ID = Math.max.apply(null, collectLayerIds(obj.layers)) + 1;
   App.doc = { width: obj.w, height: obj.h, layers, active: clamp(obj.active || 0, 0, flatCount - 1) };
   App.guides = Array.isArray(obj.guides) ? obj.guides : [];
