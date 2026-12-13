@@ -773,6 +773,7 @@ let vfWallLoading = false;
 const vfWallTrigger=document.getElementById("btnFeedbackWall");
 const VF_WALL_POSITION_KEY="photoshopPrototype.feedbackButtonPosition.v1";
 let vfWallSuppressClick=false;
+let vfWallSuppressTimer=null;
 function setupFeedbackButtonPosition(){
   if(!vfWallTrigger)return;
   const clamp=(value,max)=>Math.max(0,Math.min(value,Math.max(0,max)));
@@ -813,6 +814,11 @@ function setupFeedbackButtonPosition(){
       const rect=vfWallTrigger.getBoundingClientRect();
       try{localStorage.setItem(VF_WALL_POSITION_KEY,JSON.stringify({x:rect.left,y:rect.top}));}catch(_){}
       vfWallSuppressClick=true;
+      if(vfWallSuppressTimer!==null)clearTimeout(vfWallSuppressTimer);
+      vfWallSuppressTimer=setTimeout(()=>{
+        vfWallSuppressClick=false;
+        vfWallSuppressTimer=null;
+      },500);
     }
     pointerId=null;
     vfWallTrigger.classList.remove("is-dragging");
@@ -829,7 +835,16 @@ function setupFeedbackButtonPosition(){
 if(vfWallTrigger){
   setupFeedbackButtonPosition();
   vfWallTrigger.addEventListener("click",event=>{
-    if(vfWallSuppressClick){event.preventDefault();event.stopPropagation();return;}
+    if(vfWallSuppressClick){
+      vfWallSuppressClick=false;
+      if(vfWallSuppressTimer!==null){
+        clearTimeout(vfWallSuppressTimer);
+        vfWallSuppressTimer=null;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     openFeedbackWall();
   });
 }
