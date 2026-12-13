@@ -282,11 +282,16 @@ function exportAs(type){
     c = bg;
   }
   c.toBlob((blob) => {
+    if (!blob){
+      setStatus('Не удалось создать файл изображения. Попробуйте уменьшить размер документа.');
+      return;
+    }
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = 'photo.' + (type === 'image/jpeg' ? 'jpg' : 'png');
     a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
     setStatus('Сохранено: ' + a.download + ' (' + c.width + '×' + c.height + ')');
   }, type, 0.92);
 }
