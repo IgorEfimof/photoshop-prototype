@@ -141,6 +141,20 @@ function adjSepia(){
   ]);
 }
 
+function fxGradientMap(){
+  const parse = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+  const fg = parse(App.fg);
+  const bg = parse(App.bg);
+  colorOp('Градиентная карта', (r, g, b) => {
+    const t = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    return [
+      fg[0] + (bg[0] - fg[0]) * t,
+      fg[1] + (bg[1] - fg[1]) * t,
+      fg[2] + (bg[2] - fg[2]) * t,
+    ];
+  });
+}
+
 /* ── свёртка 3×3 ── */
 function convolve3x3(name, kernel, offset){
   applyToActiveLayer(name, (tc, temp) => {
