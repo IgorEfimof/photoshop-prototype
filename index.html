@@ -12,6 +12,7 @@
 <!-- ═══ Строка меню ═══ -->
 <div id="menubar">
   <div class="logo">Ps<span class="logo-sub">прототип</span></div>
+  <button id="btnFeedbackWall" class="vf-feedback-trigger" type="button" onclick="openFeedbackWall()" title="Обратная связь и предложения" aria-label="Обратная связь и предложения">💬 Обратная связь</button>
 
   <div class="menu">
     <button class="menu-name">Файл</button>
@@ -254,6 +255,37 @@
 <input type="file" id="filePlace" accept="image/*" hidden>
 <input type="file" id="fileProject" accept=".json,application/json" hidden>
 <div id="modalroot"></div>
+
+<div class="vf-modal-back" id="feedbackWallModal" role="dialog" aria-modal="true" aria-labelledby="feedbackWallTitle" onclick="if(event.target===this)closeFeedbackWall()">
+  <section class="vf-modal">
+    <header class="vf-modal-head">
+      <h2 id="feedbackWallTitle">💬 Обратная связь — Photoshop Prototype</h2>
+      <button type="button" class="vf-close" onclick="closeFeedbackWall()" aria-label="Закрыть">✕</button>
+    </header>
+    <div class="vf-modal-body">
+      <p class="vf-note">Предложения, вопросы и сообщения об ошибках. Ваше сообщение увидят пользователи программы. Email необязателен и не публикуется.</p>
+      <div class="vf-status" id="vfWallStatus" role="status">Загружаем обсуждение…</div>
+      <button class="vf-refresh" id="vfWallRefresh" type="button" onclick="loadFeedbackWall()">↻ Обновить ленту</button>
+      <div class="vf-list" id="vfWallList"></div>
+      <form class="vf-form" id="vfWallForm">
+        <label for="vfWallType">Тема сообщения</label>
+        <select id="vfWallType">
+          <option value="idea">Идея или улучшение</option>
+          <option value="bug">Сообщить об ошибке</option>
+          <option value="question">Вопрос</option>
+          <option value="praise">Похвала</option>
+        </select>
+        <label for="vfWallText">Сообщение</label>
+        <textarea id="vfWallText" maxlength="5000" minlength="3" required placeholder="Что хотелось бы улучшить в редакторе?"></textarea>
+        <label for="vfWallEmail">Email для личного ответа (необязательно)</label>
+        <input id="vfWallEmail" type="email" maxlength="254" autocomplete="email" placeholder="you@example.com">
+        <button class="vf-submit" id="vfWallSubmit" type="submit">Опубликовать сообщение</button>
+      </form>
+    </div>
+  </section>
+</div>
+
+
 
 <script src="state.js"></script>
 <script src="filters.js"></script>
