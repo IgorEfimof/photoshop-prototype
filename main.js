@@ -36,8 +36,8 @@ function setZoom(z, sx, sy){
   const rect = App.view.getBoundingClientRect();
   const px = sx !== undefined ? sx - rect.left : sw.clientWidth / 2;
   const py = sy !== undefined ? sy - rect.top : sw.clientHeight / 2;
-  const docX = (sw.scrollLeft + px) / old;
-  const docY = (sw.scrollTop + py) / old;
+  const docX = (sx !== undefined ? px : sw.scrollLeft + px) / old;
+  const docY = (sy !== undefined ? py : sw.scrollTop + py) / old;
   App.zoom = z;
   syncDocSize();
   sw.scrollLeft = docX * z - px;
