@@ -705,13 +705,17 @@ function initFiles(){
         refreshAllUI();
         zoomFit();
         setStatus('Открыто: ' + f.name + ' (' + App.doc.width + '×' + App.doc.height + ')');
+      }).catch((err) => {
+        setStatus('Не удалось открыть изображение: ' + (err && err.message ? err.message : 'неизвестная ошибка'));
       });
     }
     e.target.value = '';
   });
   document.getElementById('filePlace').addEventListener('change', (e) => {
     const f = e.target.files && e.target.files[0];
-    if (f) placeImageAsLayer(f);
+    if (f) placeImageAsLayer(f).catch((err) => {
+      setStatus('Не удалось добавить изображение: ' + (err && err.message ? err.message : 'неизвестная ошибка'));
+    });
     e.target.value = '';
   });
   const fp = document.getElementById('fileProject');
@@ -719,7 +723,9 @@ function initFiles(){
     const f = e.target.files && e.target.files[0];
     if (f){
       setStatus('Открываю проект…');
-      f.text().then(openProjectJSON);
+      f.text().then(openProjectJSON).catch((err) => {
+        setStatus('Не удалось открыть проект: ' + (err && err.message ? err.message : 'неизвестная ошибка'));
+      });
     }
     e.target.value = '';
   });
