@@ -264,3 +264,7 @@ body.screen-2 #scrollwrap{background:#000}
 .vf-submit{background:var(--accent);border-color:var(--accent);color:white;padding:9px 14px;font-weight:700}
 .vf-submit:disabled{opacity:.55;cursor:wait}
 @media(max-width:600px){.vf-feedback-trigger{padding:5px 7px;font-size:11px}.vf-modal-back{padding:8px}.vf-modal{max-height:96dvh}.vf-modal-head{padding:11px}.vf-modal-head h2{font-size:13px}.vf-modal-body{padding:11px}}
+
+/* Ensure the feedback dialog never occupies the editor layout while closed. */
+.vf-modal-back[hidden]{display:none!important}
+.vf-modal-back:not([hidden]){display:flex!important;position:fixed;inset:0;z-index:10000;align-items:center;justify-content:center}
