@@ -607,6 +607,7 @@ function registerActions(){
   ACTIONS['adj-invert'] = () => adjInvert();
   ACTIONS['adj-gray'] = () => adjGrayscale();
   ACTIONS['adj-sepia'] = () => adjSepia();
+  ACTIONS['fx-gradmap'] = () => fxGradientMap();
   ACTIONS['adj-curves'] = () => openCurvesDialog(null);
   ACTIONS['fx-sharpen'] = () => fxSharpen();
   ACTIONS['fx-emboss'] = () => fxEmboss();
