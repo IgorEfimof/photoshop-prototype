@@ -80,7 +80,7 @@ input[type=color]{position:absolute; inset:0; opacity:0; cursor:pointer}
 }
 #docwrap{position:relative; margin:16px}
 #view,#overlay{display:block; position:absolute; left:0; top:0}
-#view{position:relative; box-shadow:0 4px 24px rgba(0,0,0,.6)}
+#view{position:relative; box-shadow:0 4px 24px rgba(0,0,0,.6); touch-action:none}
 #overlay{pointer-events:none; z-index:5}
 
 #statusbar{
