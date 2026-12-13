@@ -236,9 +236,10 @@ body.screen-2 #scrollwrap{background:#000}
 
 
 /* VibeFeedback — форма обратной связи */
-.vf-feedback-trigger{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:450;background:#315f9f;border-color:#477fc7;color:#fff;font-weight:700;padding:10px 14px;box-shadow:0 4px 16px #0009;border-radius:22px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.vf-feedback-trigger{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:450;background:#315f9f;border-color:#477fc7;color:#fff;font-weight:700;padding:10px 14px;box-shadow:0 4px 16px #0009;border-radius:22px;touch-action:none;-webkit-tap-highlight-color:transparent;cursor:grab;user-select:none;-webkit-user-select:none}
 .vf-feedback-trigger:hover{background:#3d75bb;border-color:#75a7e8}
-.vf-feedback-trigger:active{background:#477fc7;transform:translateY(1px)}
+.vf-feedback-trigger:active{background:#477fc7}
+.vf-feedback-trigger.is-dragging{cursor:grabbing;transition:none;opacity:.92}
 .vf-modal-back{position:fixed;inset:0;z-index:1000;display:none;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.72);backdrop-filter:blur(4px)}
 .vf-modal-back.open{display:flex}
 .vf-modal{width:min(720px,96vw);max-height:92dvh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--border);border-radius:12px;box-shadow:0 18px 60px #000b;overflow:hidden}
