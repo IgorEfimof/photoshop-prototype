@@ -960,6 +960,11 @@ async function openProjectJSON(text){
   if (!obj || obj.app !== 'photoshop-prototype' || !Array.isArray(obj.layers) || !obj.layers.length){
     setStatus('Это не файл проекта ФотоШоп-прототипа или в нём нет слоёв'); return;
   }
+  if (!Number.isInteger(obj.w) || !Number.isInteger(obj.h) ||
+      obj.w < 1 || obj.h < 1 || obj.w > MAX_DIM || obj.h > MAX_DIM){
+    setStatus('Некорректный размер документа в файле проекта (допустимо от 1 до ' + MAX_DIM + ' px)');
+    return;
+  }
   const layers = [];
   for (const s of obj.layers) layers.push(await openProjectLayer(s, obj.w, obj.h));
   const flatCount = countProjectLayers(layers);
